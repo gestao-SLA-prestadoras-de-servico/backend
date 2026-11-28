@@ -67,7 +67,7 @@ As rotas protegidas exigem `Authorization: Bearer <token do Keycloak>`. Saúde e
 
 `/actuator/prometheus` usa uma cadeia stateless exclusiva, prioritária: exige `metrics.read` em `resource_access.flowsla-metrics.roles`, sem consultar `usuario`. A conta `flowsla-metrics` só usa `client_credentials`, recebe a audiência `app-principal` e não recebe papéis de negócio nem de administração. Sem token ou com JWT inválido/expirado: 401; JWT válido sem a permissão desse client: 403; autorizado: 200. Os erros mantêm o formato Problem Details. Token de gestor não permite scrape. A regra fica na cadeia por ser um endpoint do Actuator, sem controller próprio nem `@PreAuthorize`. O scrape interno usa `backend-app:8080/actuator/prometheus`; a publicação da API no host não muda.
 
-O segredo vem de `KEYCLOAK_METRICS_CLIENT_SECRET` em `.envs/.env.<ambiente>` (ver os três `.example`). Na primeira importação, o Keycloak resolve o placeholder no JSON. Em realms existentes, siga a [atualização sem apagar volumes](docs/tasks/observabilidade/observabilidade-01-autenticar-scrape-backend.md#atenção-ao-atualizar-um-ambiente-existente). Obtenção do token e verificações manuais estão na [seção 3A do roteiro](docs/plano-testes-manuais.md#3a-scrape-autenticado-do-backend-observabilidade---01). O Compose já entrega o segredo ao Prometheus, e a coleta autenticada pelo serviço entra na tarefa 3.
+O segredo vem de `KEYCLOAK_METRICS_CLIENT_SECRET` em `.envs/.env.<ambiente>` (ver os três `.example`). Na primeira importação, o Keycloak resolve o placeholder no JSON. Em realms existentes, siga a [atualização sem apagar volumes](docs/tasks/observabilidade/observabilidade-01-autenticar-scrape-backend.md#atenção-ao-atualizar-um-ambiente-existente). A obtenção manual do token está na [seção 3A do roteiro](docs/plano-testes-manuais.md#3a-scrape-autenticado-do-backend-observabilidade---01). O job `backend` usa o mesmo client e lê o segredo montado pelo Compose. O Prometheus obtém tokens por `client_credentials` e solicita um novo quando necessário.
 
 Restringir um endpoint por papel tem **dois passos**, os dois obrigatórios:
 
@@ -275,7 +275,7 @@ O ambiente sobe o backend, suas dependências e os serviços de observabilidade.
 | MinIO      | http://localhost:9001 (console)                | a porta S3 (9000) não é publicada no host                                  |
 | Keycloak   | http://localhost:8081                          | console admin em `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`; realm `flowsla` importado de `infra/keycloak/realm-flowsla.json` |
 | Mailpit    | http://localhost:8025                          | caixa de e-mails de teste                                                  |
-| Prometheus | http://127.0.0.1:19090                         | coleta as próprias métricas a cada 15 s                                   |
+| Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias e do backend a cada 15 s                          |
 | Grafana    | http://127.0.0.1:13000                         | datasource `prometheus` provisionado via rede interna                     |
 | ms-notificacoes | http://localhost:8082                     | só com `make run-dev` (profile `ms`), construído de `../ms-notifications`; o `ci-run-dev` não o sobe |
 
@@ -341,10 +341,13 @@ Prometheus e Grafana usam `unless-stopped` e têm volumes de dados próprios nos
 | `GRAFANA_ADMIN_USER` | `admin` nos exemplos, nome obrigatório para a conta inicial |
 | `GRAFANA_ADMIN_PASSWORD` | Senha inicial obrigatória. Substitua o valor ilustrativo por uma senha própria. |
 | `KEYCLOAK_METRICS_CLIENT_SECRET` | Segredo obrigatório do client `flowsla-metrics`, reutilizado da tarefa 1. |
+| `KEYCLOAK_HOSTNAME_URL` | URL base do Keycloak, sem `/realms/flowsla`. Padrão `http://localhost:8081` em dev e `http://keycloak:8080` em test. Obrigatória com a URL pública em prod. |
 
 Vale o primeiro limite de retenção atingido. Reserve espaço adicional para o WAL, os dados ativos e a compactação. O datasource `prometheus` usa `http://prometheus:9090` via proxy e tem edição desabilitada. Cadastro público e acesso anônimo do Grafana ficam desabilitados.
 
 O Compose usa o arquivo passado em `--env-file` como origem dos secrets. Entrega `KEYCLOAK_METRICS_CLIENT_SECRET` ao Prometheus em `/run/secrets/metrics_oauth_client_secret` e `GRAFANA_ADMIN_PASSWORD` ao Grafana em `/run/secrets/grafana_admin_password`, apontado por `GF_SECURITY_ADMIN_PASSWORD__FILE`. O Keycloak continua recebendo o segredo de métricas por variável para a importação do realm. Em ambientes existentes, adicione as variáveis ao arquivo local antes de subir o Compose atualizado.
+
+O job `backend` solicita o token em `http://keycloak:8080/realms/flowsla/protocol/openid-connect/token` e coleta `http://backend-app:8080/actuator/prometheus`. Configure `KEYCLOAK_ISSUER_URI` com o valor de `KEYCLOAK_HOSTNAME_URL` seguido de `/realms/flowsla`. Em dev e prod, o backchannel dinâmico permite o acesso pelo endereço interno com o emissor público. Consulte `up{job="backend"}` e as métricas coletadas na [seção 3C do roteiro](docs/plano-testes-manuais.md#3c-coleta-de-métricas-do-backend-observabilidade---03).
 
 A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAFANA_ADMIN_PASSWORD` no `.env` e recriar o container mantém a senha da conta existente. Faça a troca pela administração do Grafana. A verificação dos dois serviços em uma cópia isolada está na [seção 3B do roteiro](docs/plano-testes-manuais.md#3b-prometheus-e-grafana-no-compose-observabilidade---02).
 

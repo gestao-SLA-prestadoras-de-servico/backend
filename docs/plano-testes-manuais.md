@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 02]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a espera de expiração do token na seção 3A e o download inicial das imagens na seção 3B.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 03]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -190,6 +190,162 @@ compose_obs up -d --wait --force-recreate prometheus grafana
 ```
 
 Após conferir a persistência, encerre o projeto descartável com `compose_obs down -v`, na mesma sessão e na mesma cópia. As portas devem ficar livres e as listagens de rede e volumes filtradas pelo projeto devem ficar vazias.
+
+## 3C. Coleta de métricas do backend ([observabilidade - 03])
+
+Faça esta verificação pelo Bash em uma cópia com banco novo. Use um projeto Compose, uma rede e portas próprios. Os comandos usam Docker Compose, `curl`, `jq` e Python 3.
+
+**Preparação.** Na raiz do backend, copie o projeto e use o exemplo de dev como ponto de partida. Escolha portas livres para backend, Keycloak e Prometheus. Os exemplos abaixo usam `28080`, `28081` e `29090`.
+
+```bash
+copia_scrape=$(mktemp -d /tmp/flowsla-obs03-XXXXXX)
+sufixo_scrape=${copia_scrape##*-}
+projeto_scrape=flowsla-obs03-${sufixo_scrape,,}
+git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$copia_scrape"
+cd "$copia_scrape"
+cp .envs/.env.dev.example .envs/.env.dev
+chmod 600 .envs/.env.dev
+printf '%s\n' "$projeto_scrape"
+```
+
+Em `.envs/.env.dev` da cópia, substitua `ENVIRONMENT` pelo nome de projeto exibido, defina `LOCAL_PORT=127.0.0.1:28080`, `PROMETHEUS_LOCAL_PORT=29090`, `KEYCLOAK_HOSTNAME_URL=http://localhost:28081` e `KEYCLOAK_ISSUER_URI=http://localhost:28081/realms/flowsla`. Gere um segredo descartável com `openssl rand -hex 24` e use-o em `KEYCLOAK_METRICS_CLIENT_SECRET`. Para dar tempo de observar a outbox e acelerar a rotina de SLA, adicione a linha abaixo.
+
+```dotenv
+SPRING_APPLICATION_JSON='{"app.outbox.publicador.intervalo":"1h","app.chamado.rotina-violacao.cron":"*/10 * * * * *"}'
+```
+
+Crie `infra/docker-compose.verificacao.yml` na cópia. O arquivo publica o Keycloak na porta escolhida e deixa RabbitMQ, MinIO e Mailpit acessíveis pela rede interna.
+
+```yaml
+services:
+  keycloak:
+    ports: !override
+      - "127.0.0.1:28081:8080"
+  rabbitmq:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  mailpit:
+    ports: !reset []
+```
+
+```bash
+compose_scrape() {
+  env -u ENVIRONMENT -u LOCAL_PORT -u DOCKER_PORT -u PROMETHEUS_LOCAL_PORT \
+    -u KEYCLOAK_HOSTNAME_URL -u KEYCLOAK_ISSUER_URI -u KEYCLOAK_METRICS_CLIENT_SECRET \
+    -u SPRING_APPLICATION_JSON docker compose -p "$projeto_scrape" \
+    --env-file .envs/.env.dev -f infra/docker-compose.yml \
+    -f infra/docker-compose.dev.yml -f infra/docker-compose.verificacao.yml "$@"
+}
+compose_scrape up -d --wait --wait-timeout 360 backend-app prometheus
+BASE_BACKEND=http://127.0.0.1:28080
+BASE_PROMETHEUS=http://127.0.0.1:29090
+consultar_scrape() {
+  curl -fsSG "$BASE_PROMETHEUS/api/v1/query" --data-urlencode "query=$1"
+}
+amostra_scrape() {
+  consultar_scrape "$1[30s]" | jq '.data.result[] | {
+    metrica: .metric.__name__, instante: (.values[-1][0] | floor | todate), valor: .values[-1][1]
+  }'
+}
+psql_scrape() {
+  compose_scrape exec -T postgres sh -ec \
+    'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d app_principal'
+}
+```
+
+**Alvo e renovação.** Espere `curl -fsS "$BASE_BACKEND/actuator/health"` responder com `status: UP` e aguarde a primeira coleta. O alvo abaixo deve apontar para `backend-app:8080/actuator/prometheus`, com `health: up` e `lastError` vazio. A consulta deve retornar `1` e o acesso direto sem token deve retornar `401`.
+
+```bash
+curl -fsS "$BASE_PROMETHEUS/api/v1/targets" |
+  jq '.data.activeTargets[] | select(.labels.job == "backend") | {health, lastError, lastScrape, scrapeUrl}'
+consultar_scrape 'up{job="backend"}' | jq '.data.result'
+curl -sS -o /dev/null -w '%{http_code}\n' "$BASE_BACKEND/actuator/prometheus"
+prometheus_id=$(compose_scrape ps -q prometheus)
+inicio_scrape=$(date +%s)
+
+# O curl do MinIO já está na rede do Compose. O secret passa apenas pelo pipe.
+compose_scrape exec -T prometheus cat /run/secrets/metrics_oauth_client_secret |
+  compose_scrape exec -T minio curl -fsS --max-time 15 \
+    --data-urlencode grant_type=client_credentials --data-urlencode client_id=flowsla-metrics \
+    --data-urlencode client_secret@- http://keycloak:8080/realms/flowsla/protocol/openid-connect/token |
+  python3 -c '
+import base64, json, sys
+response = json.load(sys.stdin)
+payload = response["access_token"].split(".")[1]
+claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+print(json.dumps({"iss": claims["iss"], "aud": claims["aud"], "expires_in": response["expires_in"]}))
+'
+```
+
+Confira `iss=http://localhost:28081/realms/flowsla` e audiência `app-principal`. Anote `expires_in`. Com o mesmo container do Prometheus em execução, espere pelo menos `expires_in + 30` segundos desde `inicio_scrape`. Substitua `300` abaixo pela validade observada. A duração entre a primeira e a última amostra deve superar a validade do token, todos os valores devem ser `1`, o intervalo entre coletas deve ficar próximo de 15 s e o ID do coletor deve permanecer igual.
+
+```bash
+validade_scrape=300
+janela_scrape=$(($(date +%s) - inicio_scrape))
+consultar_scrape "up{job=\"backend\"}[${janela_scrape}s]" |
+  jq --argjson validade "$validade_scrape" '
+    .data.result[0].values as $v |
+    {amostras: ($v | length), duracao_s: ($v[-1][0] - $v[0][0]),
+     maior_intervalo_s: ([range(1; $v | length) as $i | $v[$i][0] - $v[$i-1][0]] | max),
+     todas_up: all($v[]; .[1] == "1"), passou_da_validade: (($v[-1][0] - $v[0][0]) > $validade)}'
+test "$prometheus_id" = "$(compose_scrape ps -q prometheus)"
+```
+
+**Outbox e SLA.** Antes de inserir a massa, rode `amostra_scrape 'outbox_eventos_pendentes{job="backend"}'` e `amostra_scrape 'outbox_pendente_mais_antigo_idade_seconds{job="backend"}'`. Os dois valores devem ser `0`. Rode o bloco a seguir no banco descartável. Ele cria um chamado com um relógio de resolução vencido e devolve o UUID do chamado em `chamado_scrape`. A rotina da aplicação registra a violação e grava o evento de outbox.
+
+```bash
+chamado_scrape=$(psql_scrape <<'SQL'
+BEGIN;
+SELECT gen_random_uuid() AS cliente_id, gen_random_uuid() AS contrato_id,
+       gen_random_uuid() AS chamado_id \gset
+
+INSERT INTO cliente (id, created_at, updated_at, razao_social, email_contato, logradouro,
+                     numero, bairro, cidade, uf, cep, ativo, version)
+VALUES (:'cliente_id', now(), now(), 'Verificação de métricas', 'metricas@example.test',
+        'Rua A', '1', 'Centro', 'Fortaleza', 'CE', '60000000', true, 0);
+
+INSERT INTO contrato (id, created_at, updated_at, cliente_id, codigo,
+                      inicio_vigencia, fim_vigencia, politica_id)
+VALUES (:'contrato_id', now(), now(), :'cliente_id', 'OBS-03',
+        '2000-01-01', '2100-12-31', '0199a000-0000-7000-8000-00000000c001');
+
+INSERT INTO chamado (id, created_at, updated_at, contrato_id, cliente_id, politica_versao_id,
+                     prioridade_padrao, titulo, descricao, local, estado, aberto_em, version)
+VALUES (:'chamado_id', now(), now(), :'contrato_id', :'cliente_id',
+        '0199a000-0000-7000-8000-00000000c002', 'NORMAL', 'Verificação do scrape',
+        'Chamado descartável', 'Sala 3', 'ABERTO', now() - interval '1 hour', 0);
+
+INSERT INTO relogio_sla (id, created_at, updated_at, chamado_id, tipo, ciclo, ativo,
+                         marco_inicial, prazo_minutos, vence_em, version)
+VALUES (gen_random_uuid(), now(), now(), :'chamado_id', 'RESOLUCAO', 1, true,
+        now() - interval '1 hour', 30, now() - interval '30 minutes', 0);
+COMMIT;
+
+SELECT :'chamado_id';
+SQL
+)
+printf '%s\n' "$chamado_scrape"
+```
+
+Aguarde a rotina e um novo scrape. Consulte as séries abaixo. Espere `1` evento pendente, idade positiva e `1` violação de resolução.
+
+```bash
+amostra_scrape 'outbox_eventos_pendentes{job="backend"}'
+amostra_scrape 'outbox_pendente_mais_antigo_idade_seconds{job="backend"}'
+amostra_scrape 'sla_violacoes_total{job="backend",relogio="RESOLUCAO"}'
+```
+
+Na cópia, mude o intervalo de `1h` para `5s` em `SPRING_APPLICATION_JSON` e recrie somente o backend com `compose_scrape up -d --no-deps --force-recreate backend-app`. Quando o backend estiver saudável, aguarde um ciclo do publicador. A consulta abaixo deve mostrar `publicado_em` preenchido para o evento.
+
+```bash
+psql_scrape <<SQL
+SELECT tipo, publicado_em FROM outbox_eventos
+WHERE tipo = 'VIOLACAO' AND payload->'chamado'->>'id' = '$chamado_scrape';
+SQL
+```
+
+Depois de um novo scrape, os dois gauges devem voltar a `0`. Registre os valores e os horários antes e depois e encerre só o projeto descartável com `compose_scrape down -v` na mesma cópia e sessão.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 
