@@ -5,3 +5,13 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: [localhost:9090]
+
+  - job_name: backend
+    metrics_path: /actuator/prometheus
+    oauth2:
+      grant_type: client_credentials
+      client_id: flowsla-metrics
+      client_secret_file: /run/secrets/metrics_oauth_client_secret
+      token_url: http://keycloak:8080/realms/flowsla/protocol/openid-connect/token
+    static_configs:
+      - targets: [backend-app:8080]

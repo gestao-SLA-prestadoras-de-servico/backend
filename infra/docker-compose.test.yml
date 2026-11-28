@@ -11,6 +11,8 @@ services:
 
   keycloak:
     command: start-dev --import-realm
+    environment:
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME_URL:-http://keycloak:8080}
 
   prometheus:
     volumes:
