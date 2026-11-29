@@ -275,7 +275,7 @@ O ambiente sobe o backend, suas dependências e os serviços de observabilidade.
 | MinIO      | http://localhost:9001 (console)                | a porta S3 (9000) não é publicada no host                                  |
 | Keycloak   | http://localhost:8081                          | console admin em `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`; realm `flowsla` importado de `infra/keycloak/realm-flowsla.json` |
 | Mailpit    | http://localhost:8025                          | caixa de e-mails de teste                                                  |
-| Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias e do backend a cada 15 s                          |
+| Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias, do backend e das filas RabbitMQ a cada 15 s      |
 | Grafana    | http://127.0.0.1:13000                         | datasource `prometheus` provisionado via rede interna                     |
 | ms-notificacoes | http://localhost:8082                     | só com `make run-dev` (profile `ms`), construído de `../ms-notifications`; o `ci-run-dev` não o sobe |
 
@@ -348,6 +348,8 @@ Vale o primeiro limite de retenção atingido. Reserve espaço adicional para o 
 O Compose usa o arquivo passado em `--env-file` como origem dos secrets. Entrega `KEYCLOAK_METRICS_CLIENT_SECRET` ao Prometheus em `/run/secrets/metrics_oauth_client_secret` e `GRAFANA_ADMIN_PASSWORD` ao Grafana em `/run/secrets/grafana_admin_password`, apontado por `GF_SECURITY_ADMIN_PASSWORD__FILE`. O Keycloak continua recebendo o segredo de métricas por variável para a importação do realm. Em ambientes existentes, adicione as variáveis ao arquivo local antes de subir o Compose atualizado.
 
 O job `backend` solicita o token em `http://keycloak:8080/realms/flowsla/protocol/openid-connect/token` e coleta `http://backend-app:8080/actuator/prometheus`. Configure `KEYCLOAK_ISSUER_URI` com o valor de `KEYCLOAK_HOSTNAME_URL` seguido de `/realms/flowsla`. Em dev e prod, o backchannel dinâmico permite o acesso pelo endereço interno com o emissor público. Consulte `up{job="backend"}` e as métricas coletadas na [seção 3C do roteiro](docs/plano-testes-manuais.md#3c-coleta-de-métricas-do-backend-observabilidade---03).
+
+O job `rabbitmq` coleta `http://rabbitmq:15692/metrics/detailed` pela rede Compose, com a porta `15692` interna. As séries `rabbitmq_detailed_queue_*` incluem profundidade, mensagens prontas e sem ACK, consumidores e entregas confirmadas por fila no vhost `/`. A taxa de ACK em mensagens por segundo pode ser consultada com `rate(rabbitmq_detailed_queue_messages_acked_total{job="rabbitmq"}[5m])`. As filas `.dlq` usam a mesma métrica de profundidade. O [roteiro 3D](docs/plano-testes-manuais.md#3d-coleta-de-métricas-do-rabbitmq-observabilidade---04) demonstra essas transições no Bash.
 
 A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAFANA_ADMIN_PASSWORD` no `.env` e recriar o container mantém a senha da conta existente. Faça a troca pela administração do Grafana. A verificação dos dois serviços em uma cópia isolada está na [seção 3B do roteiro](docs/plano-testes-manuais.md#3b-prometheus-e-grafana-no-compose-observabilidade---02).
 

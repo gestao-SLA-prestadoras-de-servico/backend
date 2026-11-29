@@ -15,3 +15,11 @@ scrape_configs:
       token_url: http://keycloak:8080/realms/flowsla/protocol/openid-connect/token
     static_configs:
       - targets: [backend-app:8080]
+
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      vhost: ["/"]
+      family: [queue_coarse_metrics, queue_consumer_count, queue_delivery_metrics]
+    static_configs:
+      - targets: [rabbitmq:15692]

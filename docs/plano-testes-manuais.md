@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 03]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 04]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -346,6 +346,154 @@ SQL
 ```
 
 Depois de um novo scrape, os dois gauges devem voltar a `0`. Registre os valores e os horários antes e depois e encerre só o projeto descartável com `compose_scrape down -v` na mesma cópia e sessão.
+
+## 3D. Coleta de métricas do RabbitMQ ([observabilidade - 04])
+
+Use dois terminais Bash, Docker Compose, `curl` e `jq`. O primeiro terminal sobe a cópia e consulta as métricas. O segundo executa um cliente AMQP temporário, que espera que você confirme cada etapa com Enter.
+
+**Terminal 1 — preparar e subir.** Na raiz do backend, crie a cópia. Use uma porta livre para o Prometheus, `29092` no exemplo. A cópia usa o mesmo vhost `/` e as mesmas filas, com rede e volumes próprios.
+
+```bash
+copia_rabbit=$(mktemp -d /tmp/flowsla-obs04-XXXXXX)
+sufixo_rabbit=${copia_rabbit##*-}
+projeto_rabbit=flowsla-obs04-${sufixo_rabbit,,}
+git ls-files -z infra | tar --null -T - -cf - | tar -xf - -C "$copia_rabbit"
+mkdir "$copia_rabbit/.envs"
+cp .envs/.env.dev.example "$copia_rabbit/.envs/.env.dev"
+cd "$copia_rabbit"
+chmod 600 .envs/.env.dev
+porta_rabbit=29092
+sed -i -E '/^(ENVIRONMENT|PROMETHEUS_LOCAL_PORT|RABBITMQ_USER|RABBITMQ_PASSWORD)=/d' .envs/.env.dev
+printf 'ENVIRONMENT=%s\nPROMETHEUS_LOCAL_PORT=%s\nRABBITMQ_USER=obs04\nRABBITMQ_PASSWORD=%s\n' \
+  "$projeto_rabbit" "$porta_rabbit" "$(openssl rand -hex 24)" >> .envs/.env.dev
+
+cat > infra/docker-compose.verificacao.yml <<'YAML'
+services:
+  rabbitmq:
+    ports: !reset []
+YAML
+printf 'Cópia em %s\n' "$copia_rabbit"
+```
+
+Na cópia, cole a função a seguir nos dois terminais. O overlay retira o binding de administração `15672` da cópia. O broker atende o coletor pela rede interna.
+
+```bash
+compose_rabbit() {
+  env -u ENVIRONMENT -u PROMETHEUS_LOCAL_PORT -u RABBITMQ_USER -u RABBITMQ_PASSWORD \
+    docker compose -p "$(sed -n 's/^ENVIRONMENT=//p' .envs/.env.dev)" \
+    --env-file .envs/.env.dev -f infra/docker-compose.yml \
+    -f infra/docker-compose.dev.yml -f infra/docker-compose.verificacao.yml "$@"
+}
+```
+
+No terminal 1, suba o RabbitMQ, seu inicializador e o Prometheus. Confirme o job `rabbitmq` com `health: up`, `lastError` vazio e URL interna em `rabbitmq:15692`. A inspeção da publicação da porta `15692/tcp` deve retornar `null`.
+
+```bash
+compose_rabbit up -d --wait --wait-timeout 180 rabbitmq prometheus
+BASE_PROMETHEUS_RABBIT="http://127.0.0.1:$porta_rabbit"
+curl -fsS "$BASE_PROMETHEUS_RABBIT/api/v1/targets" |
+  jq '.data.activeTargets[] | select(.labels.job == "rabbitmq") | {health,lastError,lastScrape,scrapeUrl}'
+docker inspect --format '{{json (index .HostConfig.PortBindings "15692/tcp")}}' \
+  "$(compose_rabbit ps -q rabbitmq)"
+```
+
+Se o RabbitMQ sair na primeira tentativa, consulte `compose_rabbit logs rabbitmq`. O [registro de testes da tarefa 3](testes/observabilidade/observabilidade-03-coletar-conferir-metricas-backend.md#verificação-manual) descreve a recuperação do erro `.erlang.cookie: eacces` no volume descartável. Depois de retomar a subida, aguarde a próxima coleta.
+
+**Terminal 1 — preparar as consultas.** A primeira consulta deve retornar `1`. A função `amostras_filas` imprime o nome da métrica, a fila, o horário UTC e o valor da última amostra. `estado_filas` traz a referência do broker nas colunas fila, total, prontas, sem ACK e consumidores.
+
+```bash
+consultar_rabbit() {
+  curl -fsSG "$BASE_PROMETHEUS_RABBIT/api/v1/query" --data-urlencode "query=$1"
+}
+amostras_filas() {
+  consultar_rabbit '{__name__=~"rabbitmq_detailed_queue_(messages|messages_ready|messages_unacked|consumers|messages_delivered_ack_total|messages_acked_total)",job="rabbitmq",vhost="/",queue=~"notificacoes[.]interna([.]dlq)?"}[30s]' |
+    jq -r '.data.result[] | [.metric.__name__, .metric.queue,
+      (.values[-1][0] | floor | todate), .values[-1][1]] | @tsv'
+}
+estado_filas() {
+  compose_rabbit exec -T rabbitmq rabbitmqctl -q list_queues --no-table-headers -p / \
+    name messages messages_ready messages_unacknowledged consumers |
+    awk '$1 == "notificacoes.interna" || $1 == "notificacoes.interna.dlq"'
+}
+consultar_rabbit 'up{job="rabbitmq"}' | jq '.data.result'
+estado_filas
+```
+
+**Terminal 2 — gerar as transições.** Entre no caminho da cópia exibido no terminal 1 e cole a definição de `compose_rabbit`. Crie e execute o cliente abaixo na cópia. O pacote Pika é instalado no container temporário. O cliente reutiliza as credenciais do inicializador presentes no ambiente do container.
+
+```bash
+cat > verificacao-amqp.py <<'PY'
+import os
+from queue import Queue
+
+import pika
+
+fila = "notificacoes.interna"
+mensagens = Queue()
+credenciais = pika.PlainCredentials(os.environ["RABBITMQ_USER"], os.environ["RABBITMQ_PASSWORD"])
+conexao = pika.Connection(pika.ConnectionParameters(host="rabbitmq", credentials=credenciais))
+
+
+def receber(_canal, metodo, _propriedades, corpo):
+    mensagens.put((metodo.delivery_tag, corpo))
+
+
+def entrega_esperada(corpo_esperado):
+    tag, corpo = mensagens.get(timeout=30)
+    if corpo != corpo_esperado:
+        raise RuntimeError(f"Entrega inesperada: {corpo!r}")
+    return tag
+
+
+try:
+    canal = conexao.channel()
+    for corpo in (b"obs04-ack", b"obs04-dlq"):
+        canal.basic_publish(exchange="notificacoes", routing_key="interna",
+                            body=corpo, mandatory=True)
+    input("Duas mensagens publicadas. Confira a etapa A e pressione Enter. ")
+
+    canal.basic_qos(prefetch_count=1)
+    canal.basic_consume(queue=fila, on_message_callback=receber, auto_ack=False)
+    primeira = entrega_esperada(b"obs04-ack")
+    input("Primeira mensagem entregue. Confira a etapa B e pressione Enter. ")
+
+    canal.basic_ack(delivery_tag=primeira)
+    segunda = entrega_esperada(b"obs04-dlq")
+    input("Primeira confirmada e segunda entregue. Confira a etapa C e pressione Enter. ")
+
+    canal.basic_nack(delivery_tag=segunda, requeue=False)
+finally:
+    conexao.close()
+
+print("Segunda mensagem rejeitada e consumidor encerrado. Confira a etapa D.")
+PY
+
+compose_rabbit run --rm --no-deps --volume "$PWD/verificacao-amqp.py:/verificacao-amqp.py:ro,z" \
+  --entrypoint sh rabbitmq-init -ec '
+    python -m pip install --disable-pip-version-check --quiet --no-cache-dir pika==1.5.0
+    exec python -u /verificacao-amqp.py
+  '
+```
+
+Para cada etapa, rode `estado_filas` e `amostras_filas` no terminal 1. Aguarde uma amostra com horário posterior à ação, repetindo a consulta se necessário. Avance com Enter no terminal 2 depois de registrar os valores da etapa. A série do contador de ACK pode estar ausente antes da primeira entrega. Se interromper depois de publicar, use outra cópia descartável para repetir o cenário com filas vazias.
+
+| Etapa | Fila `notificacoes.interna` | Confirmação de entrega | Fila `notificacoes.interna.dlq` |
+| --- | --- | --- | --- |
+| A. Publicação | Total 2, prontas 2, sem ACK 0, consumidores 0 | Nenhuma entrega confirmada pelo consumidor. | Total 0. |
+| B. Entrega da primeira | Total 2, prontas 1, sem ACK 1, consumidores 1 | `messages_delivered_ack_total` chega a 1. | Total 0. |
+| C. ACK da primeira, segunda entregue | Total 1, prontas 0, sem ACK 1, consumidores 1 | `messages_delivered_ack_total` chega a 2 e `messages_acked_total` sobe em 1. | Total 0. |
+| D. NACK da segunda e encerramento do consumidor | Total 0, prontas 0, sem ACK 0, consumidores 0 | O total de ACK continua em 1. | Total 1, pronta 1. |
+
+Para ver a taxa de consumo confirmado por fila em mensagens por segundo, consulte a expressão abaixo. A janela de cinco minutos usa as amostras disponíveis e a avaliação precisa de ao menos duas amostras da série. Para listar a profundidade das DLQs, filtre o nome da fila pelo sufixo `.dlq`.
+
+```bash
+consultar_rabbit 'rate(rabbitmq_detailed_queue_messages_acked_total{job="rabbitmq",vhost="/"}[5m])' |
+  jq '.data.result'
+consultar_rabbit 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue=~".*[.]dlq"}' |
+  jq '.data.result'
+```
+
+Ao terminar, encerre os recursos descartáveis com `compose_rabbit down -v` no terminal 1, dentro da cópia. O comando remove os volumes do projeto selecionado pela função.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 
