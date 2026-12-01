@@ -165,6 +165,8 @@ services:
       - "127.0.0.1:${GRAFANA_LOCAL_PORT:-13000}:3000"
     volumes:
       - ./grafana/provisioning/datasources/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro,z
+      - ./grafana/provisioning/dashboards/flowsla.yml:/etc/grafana/provisioning/dashboards/flowsla.yml:ro,z
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro,z
     secrets:
       - grafana_admin_password
     healthcheck:
