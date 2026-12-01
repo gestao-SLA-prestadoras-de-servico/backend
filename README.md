@@ -357,6 +357,8 @@ O job `ms-notificacoes` resolve `ms-notificacoes` por DNS `A` e coleta `/actuato
 
 A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAFANA_ADMIN_PASSWORD` no `.env` e recriar o container mantém a senha da conta existente. Faça a troca pela administração do Grafana. A verificação dos dois serviços em uma cópia isolada está na [seção 3B do roteiro](docs/plano-testes-manuais.md#3b-prometheus-e-grafana-no-compose-observabilidade---02).
 
+O Grafana provisiona **FlowSLA — Observabilidade** na pasta **FlowSLA**, em `/d/flowsla-observabilidade`. O JSON em `infra/grafana/dashboards/` é a fonte do dashboard. Nele, `0` é um valor medido, `No data` indica que a consulta ainda não tem amostras suficientes e `DOWN` indica que o Prometheus falhou ao coletar o alvo. A [seção 3F](docs/plano-testes-manuais.md#3f-dashboard-consolidado-observabilidade---06) mostra como reproduzir e conferir os três casos.
+
 ## Como executar os testes:
 
 > [!IMPORTANT]

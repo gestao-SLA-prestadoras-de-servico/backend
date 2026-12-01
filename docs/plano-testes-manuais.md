@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 05]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 06]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -682,6 +682,147 @@ docker volume ls --filter "label=com.docker.compose.project=$projeto_ms"
 cd -
 rm -rf -- "$copia_ms"
 ```
+
+## 3F. Dashboard consolidado ([observabilidade - 06])
+
+Use Bash, `curl`, `jq`, `openssl`, Docker Compose e um navegador. Execute só esta seção para validar o painel. A cópia começa com banco e filas vazios e usa portas livres no loopback.
+
+**Preparação.** Na raiz do backend, cole o bloco abaixo. Ele inclui o JSON do dashboard mesmo quando o arquivo ainda está fora do índice do Git. Deixe o MS para o passo seguinte, assim o Prometheus pode mostrar primeiro a ausência de amostras.
+
+```bash
+origem_obs06=$PWD
+copia_obs06=$(mktemp -d /tmp/flowsla-obs06-XXXXXX)
+sufixo_obs06=${copia_obs06##*-}
+projeto_obs06=flowsla-obs06-${sufixo_obs06,,}
+for repo in backend ms-notifications; do
+  origem_repo="$origem_obs06/../$repo"
+  mkdir "$copia_obs06/$repo"
+  git -C "$origem_repo" ls-files --cached --others --exclude-standard -z |
+    while IFS= read -r -d '' arquivo; do
+      if [ -f "$origem_repo/$arquivo" ]; then printf '%s\0' "$arquivo"; fi
+    done |
+    tar -C "$origem_repo" --null -T - -cf - | tar -xf - -C "$copia_obs06/$repo"
+done
+cd "$copia_obs06/backend"
+cp .envs/.env.dev.example .envs/.env.dev
+chmod 600 .envs/.env.dev
+sed -i -E '/^(ENVIRONMENT|KEYCLOAK_HOSTNAME_URL|KEYCLOAK_ISSUER_URI|KEYCLOAK_METRICS_CLIENT_SECRET|RABBITMQ_PASSWORD|GRAFANA_ADMIN_PASSWORD)=/d' .envs/.env.dev
+printf 'ENVIRONMENT=%s\nKEYCLOAK_HOSTNAME_URL=http://keycloak:8080\nKEYCLOAK_ISSUER_URI=http://keycloak:8080/realms/flowsla\nKEYCLOAK_METRICS_CLIENT_SECRET=%s\nRABBITMQ_PASSWORD=%s\nGRAFANA_ADMIN_PASSWORD=%s\n' \
+  "${projeto_obs06#flowsla-}" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" \
+  "$(openssl rand -hex 24)" >> .envs/.env.dev
+
+cat > infra/docker-compose.verificacao.yml <<'YAML'
+services:
+  backend-app:
+    ports: !override
+      - "127.0.0.1::8080"
+    environment:
+      SPRING_APPLICATION_JSON: '{"app.outbox.publicador.intervalo":"1h","app.chamado.rotina-violacao.cron":"*/10 * * * * *"}'
+  keycloak:
+    ports: !reset []
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1::15672"
+  minio:
+    ports: !reset []
+  mailpit:
+    ports: !override
+      - "127.0.0.1::8025"
+  prometheus:
+    ports: !override
+      - "127.0.0.1::9090"
+  grafana:
+    ports: !override
+      - "127.0.0.1::3000"
+  ms-notificacoes:
+    ports: !reset []
+    environment:
+      SMTP_CIRCUIT_BREAKER_ENABLED: ${SMTP_CIRCUIT_BREAKER_ENABLED:-true}
+YAML
+
+sed -i 's/mvn -B verify/mvn -B -DskipTests package/' ../ms-notifications/Dockerfile
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  chcon -R -t container_file_t infra/rabbitmq
+fi
+
+compose_dashboard() {
+  docker compose -p "$projeto_obs06" --env-file .envs/.env.dev \
+    -f infra/docker-compose.yml -f infra/docker-compose.dev.yml \
+    -f infra/docker-compose.verificacao.yml --profile ms "$@"
+}
+compose_dashboard up -d --wait --wait-timeout 450 backend-app prometheus grafana
+base_prom_ms="http://$(compose_dashboard port prometheus 9090)"
+base_rabbit_ms="http://$(compose_dashboard port rabbitmq 15672)"
+base_mail_ms="http://$(compose_dashboard port mailpit 8025)"
+base_grafana="http://$(compose_dashboard port grafana 3000)"
+printf 'Grafana em %s/d/flowsla-observabilidade\n' "$base_grafana"
+```
+
+Abra o endereço exibido e use as credenciais de Grafana do `.envs/.env.dev` da cópia. Após a primeira coleta bem-sucedida, os cartões de backend e RabbitMQ mostram **UP** e o cartão de notificações mostra **No data**. A outbox marca `0`. Em filas novas, as violações de SLA e a taxa de ACK ainda aparecem sem amostras.
+
+**Gerar dados e validar o painel.** Defina a função abaixo, que aponta para o banco desta cópia.
+
+```bash
+psql_scrape() {
+  compose_dashboard exec -T postgres sh -ec \
+    'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d app_principal'
+}
+```
+
+Use o bloco de massa de **Outbox e SLA** da seção 3C, da definição de `chamado_scrape` até o `printf`. Aguarde a outbox subir para `1`, a idade passar de zero e a série `RESOLUCAO` aparecer no painel de SLA com valor `1`. Depois, suba o MS.
+
+```bash
+compose_dashboard up -d --wait --wait-timeout 420 ms-notificacoes
+```
+
+Na seção 3E, cole o bloco de **Publicação e coleta** no mesmo terminal. Use este alias de função para que `fila_email_ms` aponte para o projeto 3F.
+
+```bash
+compose_ms_dev() { compose_dashboard "$@"; }
+```
+
+O bloco publica os eventos iniciais. Depois deles, publique também um evento inválido exclusivamente no RabbitMQ descartável para conferir a DLQ.
+
+```bash
+curl -fsS --user "$rabbit_user_ms:$rabbit_senha_ms" -H 'Content-Type: application/json' \
+  --data '{"properties":{"content_type":"application/json","delivery_mode":2},"routing_key":"interna","payload":"{}","payload_encoding":"string"}' \
+  "$base_rabbit_ms/api/exchanges/%2F/notificacoes/publish" | jq -e '.routed'
+```
+
+| Etapa | Ação | Resultado no Grafana |
+| --- | --- | --- |
+| Coleta e processamento | Atualize os painéis após os eventos iniciais e o evento inválido. | MS **UP**, um evento processado por canal, falha definitiva no canal interno e uma mensagem em `notificacoes.interna.dlq`. |
+| Queda do SMTP | Siga **Indisponibilidade e recuperação** da seção 3E até antes de restaurar o Mailpit. | `OPEN` durante a maior parte da espera, falha de e-mail na categoria `indisponibilidade_smtp`, uma mensagem pronta e zero consumidores em `notificacoes.email`. O total interno sobe para `2`. |
+| Recuperação | Restaure o Mailpit como na seção 3E, atualize `base_mail_ms` e confira a captura do e-mail. | `CLOSED`, consumidor e processamento de e-mail retomados, fila de e-mail vazia. O gráfico de transições mostra `OPEN → HALF_OPEN` e `HALF_OPEN → CLOSED`. A taxa de ACK de e-mail deve ficar positiva após uma coleta. |
+| Falha de coleta | Execute `compose_dashboard stop ms-notificacoes` e aguarde um scrape. | O cartão de notificações mostra **DOWN**. |
+| Circuito desligado | Execute `SMTP_CIRCUIT_BREAKER_ENABLED=false compose_dashboard up -d --no-deps --force-recreate --wait ms-notificacoes` e aguarde a coleta. | MS **UP** e circuito com o rótulo **Desabilitado** para a instância. |
+| Ociosidade | Aguarde cinco minutos desde o último ACK e uma coleta adicional. | A última taxa das filas que confirmaram mensagens chega a `0`. As filas sem amostras suficientes continuam sem série. |
+| Persistência | Anote o ID e o volume do Grafana. Execute `compose_dashboard up -d --no-deps --force-recreate --wait grafana` e atualize a porta com `compose_dashboard port grafana 3000`. | Novo ID de container, mesmo volume e mesmo dashboard provisionado pelo UID. |
+
+**Consultar cada expressão.** Rode o bloco abaixo durante a recuperação, enquanto todas as métricas exercitadas ainda têm dados. Ele usa a API de consulta instantânea para os cartões e a API de intervalo para os gráficos. As etiquetas e os valores impressos devem corresponder aos cenários acima. A expressão `B` do circuito é vazia quando está habilitado. Repita após desabilitá-lo e confirme que `B` passa a retornar a instância com valor `0`.
+
+```bash
+(
+  set -euo pipefail
+  painel_json=infra/grafana/dashboards/flowsla-observabilidade.json
+  agora=$(date +%s)
+  jq -r '.panels[] | .title as $painel | .targets[]? |
+    [$painel, .refId, (if .instant then "query" else "query_range" end), .expr] | @tsv' "$painel_json" |
+  while IFS=$'\t' read -r painel ref metodo expressao; do
+    parametros=()
+    if [ "$metodo" = query_range ]; then
+      parametros=(--data-urlencode "start=$((agora - 60))" --data-urlencode "end=$agora" --data-urlencode 'step=15')
+    fi
+    printf '%s (%s)\n' "$painel" "$ref"
+    curl -fsSG "$base_prom_ms/api/v1/$metodo" --data-urlencode "query=$expressao" "${parametros[@]}" |
+      jq -e 'if .status == "success" then
+        [.data.result[] | {rotulos: .metric, valor: (.value // .values[-1])}]
+      else error(.error) end'
+  done
+)
+```
+
+Ao terminar, encerre o projeto descartável com `compose_dashboard down -v --rmi local` na mesma cópia. Depois, volte à raiz com `cd "$origem_obs06"` e remova a cópia com `rm -rf -- "$copia_obs06"`.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 
