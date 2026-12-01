@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 04]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 05]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -494,6 +494,194 @@ consultar_rabbit 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queu
 ```
 
 Ao terminar, encerre os recursos descartáveis com `compose_rabbit down -v` no terminal 1, dentro da cópia. O comando remove os volumes do projeto selecionado pela função.
+
+## 3E. Coleta de métricas do ms-notificacoes ([observabilidade - 05])
+
+Use Bash, Docker Compose, `curl`, `jq` e `openssl`. A cópia usa rede e volumes próprios e publica Prometheus, RabbitMQ Management e Mailpit somente no loopback, em portas livres escolhidas pelo Docker.
+
+**Preparação.** Na raiz do backend, copie os dois repositórios. O caminho padrão do MS no Compose de dev é `../ms-notifications`. Inclua o novo Compose do MS na cópia mesmo se o arquivo ainda estiver fora do índice do Git.
+
+```bash
+copia_ms=$(mktemp -d /tmp/flowsla-obs05-XXXXXX)
+sufixo_ms=${copia_ms##*-}
+ambiente_ms=obs05-${sufixo_ms,,}
+projeto_ms=flowsla-$ambiente_ms
+mkdir "$copia_ms/backend" "$copia_ms/ms-notifications"
+git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$copia_ms/backend"
+git -C ../ms-notifications ls-files --cached --others --exclude-standard -z |
+  while IFS= read -r -d '' arquivo; do
+    if [ -f "../ms-notifications/$arquivo" ]; then printf '%s\0' "$arquivo"; fi
+  done |
+  tar -C ../ms-notifications --null -T - -cf - | tar -xf - -C "$copia_ms/ms-notifications"
+
+cd "$copia_ms/backend"
+cp .envs/.env.dev.example .envs/.env.dev
+chmod 600 .envs/.env.dev
+sed -i -E '/^(ENVIRONMENT|KEYCLOAK_HOSTNAME_URL|KEYCLOAK_ISSUER_URI|KEYCLOAK_METRICS_CLIENT_SECRET|RABBITMQ_PASSWORD)=/d' .envs/.env.dev
+printf 'ENVIRONMENT=%s\nKEYCLOAK_HOSTNAME_URL=http://keycloak:8080\nKEYCLOAK_ISSUER_URI=http://keycloak:8080/realms/flowsla\nKEYCLOAK_METRICS_CLIENT_SECRET=%s\nRABBITMQ_PASSWORD=%s\n' \
+  "$ambiente_ms" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" >> .envs/.env.dev
+
+cat > infra/docker-compose.verificacao.yml <<'YAML'
+services:
+  keycloak:
+    ports: !reset []
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1::15672"
+  mailpit:
+    ports: !override
+      - "127.0.0.1::8025"
+  prometheus:
+    ports: !override
+      - "127.0.0.1::9090"
+  ms-notificacoes:
+    ports: !reset []
+YAML
+
+# Na cópia, empacote o JAR sem executar a suíte Maven durante o aceite manual.
+sed -i 's/mvn -B verify/mvn -B -DskipTests package/' ../ms-notifications/Dockerfile
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  chcon -R -t container_file_t infra/rabbitmq
+fi
+
+compose_ms_dev() {
+  docker compose -p "$projeto_ms" --env-file .envs/.env.dev \
+    -f infra/docker-compose.yml -f infra/docker-compose.dev.yml \
+    -f infra/docker-compose.verificacao.yml --profile ms "$@"
+}
+compose_ms_dev up -d --wait --wait-timeout 300 ms-notificacoes prometheus
+base_prom_ms="http://$(compose_ms_dev port prometheus 9090)"
+base_rabbit_ms="http://$(compose_ms_dev port rabbitmq 15672)"
+base_mail_ms="http://$(compose_ms_dev port mailpit 8025)"
+```
+
+**Descoberta DNS e saúde.** Execute as duas consultas abaixo. Espere um único alvo com `health: up`, `lastError` vazio e URL `http://<IP>:8081/actuator/prometheus`. A expressão `up` deve retornar `1`. Aguarde a descoberta e o primeiro scrape se a consulta estiver vazia.
+
+```bash
+alvos_ms() {
+  curl -fsS "$base_prom_ms/api/v1/targets" |
+    jq '.data.activeTargets[] | select(.labels.job == "ms-notificacoes") |
+      {instance: .labels.instance, health, lastError, scrapeUrl}'
+}
+prom_ms() {
+  curl -fsSG "$base_prom_ms/api/v1/query" --data-urlencode "query=$1"
+}
+alvos_ms
+prom_ms 'up{job="ms-notificacoes"}' | jq '.data.result'
+```
+
+Remova apenas a instância de dev e execute o Compose de produção do MS na mesma rede descartável. O Mailpit simula o SMTP do deploy.
+
+```bash
+compose_ms_dev rm -sf ms-notificacoes
+(
+  umask 077
+  {
+    printf 'FLOWSLA_NETWORK_NAME=%s\n' "$projeto_ms"
+    sed -n -e 's/^NOTIFICACOES_DB_USER=/DB_USERNAME=/p' \
+      -e 's/^NOTIFICACOES_DB_PASSWORD=/DB_PASSWORD=/p' \
+      -e 's/^RABBITMQ_USER=/RABBITMQ_USERNAME=/p' \
+      -e '/^RABBITMQ_PASSWORD=/p' -e '/^KEYCLOAK_ISSUER_URI=/p' \
+      -e '/^KEYCLOAK_JWK_SET_URI=/p' .envs/.env.dev
+    printf '%s\n' 'CORS_ALLOWED_ORIGINS=http://localhost:4200' 'MAIL_HOST=mailpit' \
+      'MAIL_PORT=1025' 'MAIL_FROM=notificacoes@example.test' 'MAIL_SMTP_AUTH=false' \
+      'MAIL_STARTTLS_ENABLED=false'
+  } > ../ms-notifications/.env.prod
+)
+compose_ms_prod() {
+  docker compose -p "$projeto_ms-prod" --env-file ../ms-notifications/.env.prod \
+    -f ../ms-notifications/compose.prod.yaml "$@"
+}
+compose_ms_prod up -d --wait --wait-timeout 300
+ms_id=$(compose_ms_prod ps -q ms-notificacoes)
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$ms_id"
+alvos_ms
+prom_ms 'up{job="ms-notificacoes"}' | jq '.data.result'
+docker inspect -f '{{json .HostConfig.PortBindings}}' "$ms_id"
+processo_ms() {
+  docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' \
+    "$(compose_ms_prod ps -q ms-notificacoes)"
+}
+inicio_ms=$(processo_ms)
+```
+
+Confirme os mesmos resultados de descoberta no IP da nova instância e bindings vazios no container. Durante a troca, o alvo anterior pode ficar `down` até a próxima resolução bem-sucedida. Registre `inicio_ms` para a comparação após a recuperação.
+
+**Publicação e coleta.** A função abaixo publica os exemplos de contrato no RabbitMQ descartável, com um UUID novo por evento e destinatários de e-mail fictícios. A resposta deve indicar `routed: true`. A função de amostras mostra o horário UTC de cada coleta com as respectivas etiquetas e valor.
+
+```bash
+rabbit_user_ms=$(sed -n 's/^RABBITMQ_USER=//p' .envs/.env.dev)
+rabbit_senha_ms=$(sed -n 's/^RABBITMQ_PASSWORD=//p' .envs/.env.dev)
+fixtures_ms=../ms-notifications/docs/contratos/exemplos/validos
+
+publicar_ms() {
+  local canal=$1 exemplo=$2 destinatario=${3:-} evento
+  evento=$(jq -c --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg destino "$destinatario" '
+    .eventoId = $id | if $destino == "" then . else .destinatarios = [$destino] end
+  ' "$fixtures_ms/$exemplo.json") || return
+  jq -cn --arg rota "$canal" --arg payload "$evento" '
+    {properties: {content_type: "application/json", delivery_mode: 2},
+     routing_key: $rota, payload: $payload, payload_encoding: "string"}
+  ' |
+    curl -fsS --user "$rabbit_user_ms:$rabbit_senha_ms" -H 'Content-Type: application/json' \
+      --data-binary @- "$base_rabbit_ms/api/exchanges/%2F/notificacoes/publish" |
+    jq -e '.routed'
+}
+amostras_ms() {
+  prom_ms '{job="ms-notificacoes",__name__=~"notificacoes_(eventos_processados_total|falhas_total|smtp_circuito_(estado|transicoes_total))"}[30s]' |
+    jq -r '.data.result[] | select(.values | length > 0) |
+      [(.values[-1][0] | floor | todate), .metric, .values[-1][1]] | map(tostring) | @tsv'
+}
+fila_email_ms() {
+  compose_ms_dev exec -T rabbitmq rabbitmqctl -q list_queues --no-table-headers -p / \
+    name messages messages_ready messages_unacknowledged consumers |
+    awk '$1 == "notificacoes.email"'
+}
+emails_ms() {
+  curl -fsS "$base_mail_ms/api/v1/messages" | jq -r '.messages[].To[].Address'
+}
+publicar_ms interna atribuicao
+publicar_ms email resolucao inicial@example.com
+```
+
+Consulte `amostras_ms` e `emails_ms` após uma nova coleta. Espere contador de eventos igual a `1` para cada canal, circuito `CLOSED` com valor `1` e o endereço `inicial@example.com` capturado. A série de falhas aparece quando a primeira ocorrência é registrada.
+
+**Indisponibilidade e recuperação.** Pare somente o Mailpit descartável e publique os dois eventos novos.
+
+```bash
+compose_ms_dev stop mailpit
+publicar_ms email resolucao recuperacao@example.com
+publicar_ms interna atribuicao
+```
+
+Após uma nova coleta, confira `amostras_ms` e `fila_email_ms`. Aguarde `OPEN = 1`, falha `canal="email",categoria="indisponibilidade_smtp"` acima de zero, contador interno em `2` e contador de e-mail ainda em `1`. Na fila de e-mail, espere uma mensagem pronta e zero consumidores. Guarde os valores antes de restaurar o Mailpit.
+
+```bash
+compose_ms_dev start mailpit
+base_mail_ms="http://$(compose_ms_dev port mailpit 8025)"
+```
+
+A janela de abertura padrão é de 30 s, e a sonda roda a cada 5 s. Aguarde o consumo e uma coleta nova. Confira `CLOSED = 1`, contador interno em `2`, contador de e-mail em `2`, fila vazia com consumidor e `recuperacao@example.com` em `emails_ms`. Consulte as transições `OPEN → HALF_OPEN` e `HALF_OPEN → CLOSED` pelo contador, pois `HALF_OPEN` pode ocorrer entre dois scrapes. Compare o ID, a hora de início e o total de reinícios do container com o início do teste.
+
+```bash
+amostras_ms
+fila_email_ms
+emails_ms
+test "$inicio_ms" = "$(processo_ms)"
+```
+
+Encerre os dois projetos descartáveis na mesma sessão. Remova primeiro o MS da rede externa e depois os volumes e a rede da cópia do backend.
+
+```bash
+compose_ms_prod down --rmi local
+compose_ms_dev down -v --rmi local
+docker ps -a --filter "label=com.docker.compose.project=$projeto_ms"
+docker ps -a --filter "label=com.docker.compose.project=$projeto_ms-prod"
+docker network ls --filter "name=^$projeto_ms$"
+docker volume ls --filter "label=com.docker.compose.project=$projeto_ms"
+cd -
+rm -rf -- "$copia_ms"
+```
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 

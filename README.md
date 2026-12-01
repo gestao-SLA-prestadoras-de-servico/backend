@@ -275,11 +275,11 @@ O ambiente sobe o backend, suas dependências e os serviços de observabilidade.
 | MinIO      | http://localhost:9001 (console)                | a porta S3 (9000) não é publicada no host                                  |
 | Keycloak   | http://localhost:8081                          | console admin em `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`; realm `flowsla` importado de `infra/keycloak/realm-flowsla.json` |
 | Mailpit    | http://localhost:8025                          | caixa de e-mails de teste                                                  |
-| Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias, do backend e das filas RabbitMQ a cada 15 s      |
+| Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias, do backend, do RabbitMQ e do ms-notificacoes quando disponível |
 | Grafana    | http://127.0.0.1:13000                         | datasource `prometheus` provisionado via rede interna                     |
-| ms-notificacoes | http://localhost:8082                     | só com `make run-dev` (profile `ms`), construído de `../ms-notifications`; o `ci-run-dev` não o sobe |
+| ms-notificacoes | http://localhost:8082                     | profile `ms`, habilitado por `make run-dev`, com build de `../ms-notifications` |
 
-Em test e prod, as duas portas de observabilidade são publicadas em `127.0.0.1`. Os serviços ficam na rede `flowsla-<ENVIRONMENT>`, que o ms-notificacoes usa como rede externa para acessar o PostgreSQL e o RabbitMQ compartilhados.
+Em test e prod, as duas portas de observabilidade são publicadas em `127.0.0.1`. Os serviços ficam na rede `flowsla-<ENVIRONMENT>`, que o ms-notificacoes usa como rede externa para acessar PostgreSQL, RabbitMQ e Keycloak compartilhados.
 
 #### Credenciais de desenvolvimento (realm `flowsla`)
 
@@ -328,6 +328,8 @@ cp .envs/.env.prod.example .envs/.env.prod
 make run-prod
 ```
 
+Depois de subir a infraestrutura compartilhada, inicie o `compose.prod.yaml` no repositório `ms-notifications` com seu próprio `.env.prod`. A rede externa padrão é `flowsla-prod`. Configure `FLOWSLA_NETWORK_NAME` no MS se o backend usar outro `ENVIRONMENT`. A porta `8081` do MS fica na rede Docker. O proxy de deploy encaminha `/notificacoes` e seus subcaminhos, e o Prometheus acessa `/actuator/prometheus` pela rede interna.
+
 ### Observabilidade no Compose
 
 Prometheus e Grafana usam `unless-stopped` e têm volumes de dados próprios nos três ambientes. O Compose nomeia os volumes como `<projeto>_prometheus-<ambiente>` e `<projeto>_grafana-<ambiente>`. Para rodar ambientes no mesmo host, escolha duas portas livres diferentes para cada um e use valores distintos de `ENVIRONMENT` e de projeto Compose em cópias isoladas.
@@ -350,6 +352,8 @@ O Compose usa o arquivo passado em `--env-file` como origem dos secrets. Entrega
 O job `backend` solicita o token em `http://keycloak:8080/realms/flowsla/protocol/openid-connect/token` e coleta `http://backend-app:8080/actuator/prometheus`. Configure `KEYCLOAK_ISSUER_URI` com o valor de `KEYCLOAK_HOSTNAME_URL` seguido de `/realms/flowsla`. Em dev e prod, o backchannel dinâmico permite o acesso pelo endereço interno com o emissor público. Consulte `up{job="backend"}` e as métricas coletadas na [seção 3C do roteiro](docs/plano-testes-manuais.md#3c-coleta-de-métricas-do-backend-observabilidade---03).
 
 O job `rabbitmq` coleta `http://rabbitmq:15692/metrics/detailed` pela rede Compose, com a porta `15692` interna. As séries `rabbitmq_detailed_queue_*` incluem profundidade, mensagens prontas e sem ACK, consumidores e entregas confirmadas por fila no vhost `/`. A taxa de ACK em mensagens por segundo pode ser consultada com `rate(rabbitmq_detailed_queue_messages_acked_total{job="rabbitmq"}[5m])`. As filas `.dlq` usam a mesma métrica de profundidade. O [roteiro 3D](docs/plano-testes-manuais.md#3d-coleta-de-métricas-do-rabbitmq-observabilidade---04) demonstra essas transições no Bash.
+
+O job `ms-notificacoes` resolve `ms-notificacoes` por DNS `A` e coleta `/actuator/prometheus` na porta `8081` sem JWT. Em dev, o alvo aparece com o profile `ms`. Cada réplica mantém seu rótulo `instance`. Consulte `up{job="ms-notificacoes"}`, `notificacoes_eventos_processados_total` por canal, `notificacoes_falhas_total` por canal e categoria e `notificacoes_smtp_circuito_estado` por estado. Ao migrar do coletor antigo do MS, confirme primeiro o alvo central e depois pare somente os containers Prometheus e Grafana antigos, preservando seus volumes. A [seção 3E](docs/plano-testes-manuais.md#3e-coleta-de-métricas-do-ms-notificacoes-observabilidade---05) cobre os dois Composes e a recuperação SMTP em dev isolado.
 
 A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAFANA_ADMIN_PASSWORD` no `.env` e recriar o container mantém a senha da conta existente. Faça a troca pela administração do Grafana. A verificação dos dois serviços em uma cópia isolada está na [seção 3B do roteiro](docs/plano-testes-manuais.md#3b-prometheus-e-grafana-no-compose-observabilidade---02).
 
