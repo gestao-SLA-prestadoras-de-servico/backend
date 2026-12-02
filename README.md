@@ -332,6 +332,8 @@ Depois de subir a infraestrutura compartilhada, inicie o `compose.prod.yaml` no 
 
 ### Observabilidade no Compose
 
+A referência do módulo reúne as decisões técnicas, a integração com o ms-notificacoes e os sinais de diagnóstico. O roteiro 3H mostra como verificar dev e test pelo terminal e pelas interfaces. [Convenções de observabilidade](docs/tasks/observabilidade/CONVENÇÕES_OBSERVABILIDADE.md) · [Roteiro de validação](docs/plano-testes-manuais.md#3h-validação-da-operação-completa-observabilidade---08)
+
 Prometheus e Grafana usam `unless-stopped` e têm volumes de dados próprios nos três ambientes. O Compose nomeia os volumes como `<projeto>_prometheus-<ambiente>` e `<projeto>_grafana-<ambiente>`. Para rodar ambientes no mesmo host, escolha duas portas livres diferentes para cada um e use valores distintos de `ENVIRONMENT` e de projeto Compose em cópias isoladas.
 
 | Variável em `.envs/.env.<ambiente>` | Valor inicial ou uso |

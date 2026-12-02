@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 07]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 08]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -971,6 +971,216 @@ compose_alertas_ms --profile ms up -d --wait --wait-timeout 300 ms-notificacoes
 ```
 
 Ao terminar, execute `compose_alertas_ms --profile ms down -v --rmi local` na cópia para remover os recursos do projeto descartável. Volte à origem com `cd "$origem_obs07"`.
+
+## 3H. Validação da operação completa ([observabilidade - 08])
+
+Use dev e test para repetir os quatro cenários. Em cada ambiente, registre o horário e o identificador de teste, a amostra anterior e a primeira amostra posterior à ação. No Prometheus, a coleta ocorre a cada 15 s. Use dados de teste identificados e filas de teste com nome próprio. [Convenções de observabilidade](tasks/observabilidade/CONVENÇÕES_OBSERVABILIDADE.md)
+
+### 3H.1. Preparar o ambiente
+
+1. Na raiz do backend, escolha `dev` ou `test`. Use o arquivo local de ambiente e o nome do projeto Compose correspondente. Para descobrir o nome de um ambiente já criado, consulte `docker compose ls --all`. Se o Compose apontar uma variável obrigatória ausente, consulte o `.example` correspondente e acrescente a variável ao arquivo local com o valor do ambiente.
+2. Reaproveite a stack se já estiver em execução. Se precisar subi-la, use o mesmo projeto e os volumes existentes. O PostgreSQL de test usa `tmpfs`. Mantenha o container rodando para conservar sua massa. Se dev e test coexistirem, ajuste as portas de backend, Prometheus e Grafana e confirme redes e nomes de projetos distintos. Mantenha as portas de operação de test em loopback.
+3. Para o caminho pelo navegador, abra Swagger UI em `/swagger-ui/index.html`. Em test, o Swagger vem desabilitado. Para exercitá-lo localmente, habilite `API_DOCS_ENABLED=true`, configure `SWAGGER_URL` com a origem pela qual o navegador alcança o backend e registre o callback `<SWAGGER_URL>/swagger-ui/oauth2-redirect.html` no client `flowsla-swagger`. Publique o Keycloak em uma porta local acessível ao navegador e alinhe `KEYCLOAK_HOSTNAME_URL` e `KEYCLOAK_ISSUER_URI`. Preserve o JWKS interno e habilite o backchannel dinâmico no overlay local de test. Em um realm existente, confira o callback e a origem pela administração do Keycloak. [Configuração do Swagger e dos clients](../README.md#autenticação-e-autorização)
+
+**Terminal para dev ou test.** Ajuste `ambiente` e `projeto` antes de executar. Em dev, use o profile `ms` para a parte de notificações. Test pode começar com o MS ausente.
+
+```bash
+ambiente=dev
+projeto=infra
+arquivo_env=".envs/.env.$ambiente"
+compose_obs() {
+  local perfil=()
+  if [ "$ambiente" = dev ]; then perfil=(--profile ms); fi
+  docker compose -p "$projeto" --env-file "$arquivo_env" \
+    -f infra/docker-compose.yml -f "infra/docker-compose.$ambiente.yml" \
+    "${perfil[@]}" "$@"
+}
+compose_obs config --quiet
+compose_obs ps -a
+# Execute se o ambiente selecionado ainda precisar subir:
+# compose_obs up -d --wait --wait-timeout 450
+compose_obs logs --tail 100 backend-app | grep -F 'Started BackendApplication'
+base_api="http://$(compose_obs port backend-app 8080)"
+base_api=${base_api/0.0.0.0/127.0.0.1}
+base_prom="http://$(compose_obs port prometheus 9090)"
+base_grafana="http://$(compose_obs port grafana 3000)"
+psql_obs() {
+  compose_obs exec -T postgres sh -ec \
+    'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d app_principal'
+}
+amostra_obs() {
+  curl -fsSG "$base_prom/api/v1/query" --data-urlencode "query=$1" |
+    jq '.data.result[] | {rotulos: .metric, valor: .value[1]}'
+}
+```
+
+Se test precisar das interfaces locais e elas ainda não estiverem publicadas, acrescente um último `-f caminho/do/overlay-local.yml` à função acima. Este é um exemplo de portas compatíveis com dev na mesma máquina. Em test, use `PROMETHEUS_LOCAL_PORT=29090`, `GRAFANA_LOCAL_PORT=23000`, `SWAGGER_URL=http://127.0.0.1:28080`, `KEYCLOAK_HOSTNAME_URL=http://127.0.0.1:28081`, `KEYCLOAK_ISSUER_URI=http://127.0.0.1:28081/realms/flowsla` e `API_DOCS_ENABLED=true` no arquivo local antes da primeira subida com esse overlay. Selecione portas livres no seu host.
+
+O inicializador de RabbitMQ escreve `infra/rabbitmq/definitions.json`. Para subir test ao lado de dev no mesmo checkout, separe esse arquivo usando o diretório local do exemplo. Guarde o caminho enquanto o ambiente existir e reutilize-o ao retomar test.
+
+```bash
+export OBS_TEST_RABBIT_DIR=$(mktemp -d)
+cp infra/rabbitmq/topologia.json "$OBS_TEST_RABBIT_DIR/"
+printf '{}\n' > "$OBS_TEST_RABBIT_DIR/definitions.json"
+```
+
+```yaml
+services:
+  backend-app:
+    ports: !override ["127.0.0.1:28080:8080"]
+  keycloak:
+    ports: ["127.0.0.1:28081:8080"]
+    environment:
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+  rabbitmq-init:
+    volumes:
+      - "${OBS_TEST_RABBIT_DIR:?Defina OBS_TEST_RABBIT_DIR}:/rabbitmq:z"
+  rabbitmq:
+    ports: ["127.0.0.1:25672:15672"]
+    volumes:
+      - "${OBS_TEST_RABBIT_DIR:?Defina OBS_TEST_RABBIT_DIR}/definitions.json:/etc/rabbitmq/definitions.json:ro,z"
+```
+
+Se a subida parar no healthcheck, confira `compose_obs ps -a` e os logs do serviço e retome no mesmo projeto quando estiver pronto. Para `.erlang.cookie: eacces`, identifique o volume do container antes de corrigir a permissão. [Roteiro de alertas operacionais](#3g-alertas-operacionais-observabilidade---07)
+
+### 3H.2. Conferir a stack e os alvos
+
+```bash
+curl -fsS "$base_api/actuator/health" | jq '.status'
+curl -fsS "$base_prom/-/ready"
+curl -fsS "$base_grafana/api/health" | jq '{database,version}'
+curl -fsS "$base_prom/api/v1/targets" |
+  jq '.data.activeTargets[] | {job: .labels.job, instance: .labels.instance, health, lastError}'
+amostra_obs 'up'
+curl -fsS "$base_prom/api/v1/rules?type=alert" |
+  jq '.data.groups[].rules[] | {name,state,health}'
+psql_obs <<< 'SELECT version, success FROM flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1;'
+```
+
+| Pelo terminal | Pelo navegador | Resultado esperado |
+| --- | --- | --- |
+| Consulte `/actuator/health` do backend, `/-/ready`, `/api/health` e `/api/v1/targets`. | Abra `/targets` no Prometheus e **FlowSLA → FlowSLA — Observabilidade** no Grafana. | Backend `UP`, banco do Grafana `ok` e jobs `prometheus`, `backend` e `rabbitmq` saudáveis. O MS aparece quando conectado. |
+| Consulte `/api/v1/rules?type=alert`. | Abra **Alerting → Alert rules** e selecione **List**. | Três regras padrão. Se o deploy aplicar o overlay de MS obrigatório, aparece a quarta. Em uma stack ociosa e saudável as regras voltam a **Normal** após a janela de recuperação. |
+| Consulte a versão mais recente em `flyway_schema_history` no banco `app_principal`. | No Swagger, faça **Authorize** como gestor e execute `GET /api/usuarios/me`. | Última migração aplicada com sucesso e HTTP 200 para o usuário autenticado. |
+
+Em test, primeiro consulte `amostra_obs 'up{job="ms-notificacoes"}'` com o MS ausente. O resultado esperado é vazio. Para conferir a coleta, prepare um arquivo local do MS com `FLOWSLA_NETWORK_NAME` igual à rede **de test**, credenciais do banco `notificacoes` e broker de test, emissor do Keycloak de test e SMTP do Mailpit. O `compose.prod.yaml` do repositório irmão cria só o MS e o conecta à rede informada. Use um nome de projeto próprio para essa instância.
+
+```bash
+arquivo_ms_test=/caminho/para/arquivo-local-ms-test
+ms_obs() {
+  docker compose -p flowsla-ms-observabilidade-test --env-file "$arquivo_ms_test" \
+    -f ../ms-notifications/compose.prod.yaml "$@"
+}
+ms_obs config --quiet
+ms_obs up -d --wait --wait-timeout 300
+amostra_obs 'up{job="ms-notificacoes"}'
+amostra_obs 'notificacoes_smtp_circuito_estado{job="ms-notificacoes"} == 1'
+```
+
+Após o DNS e a primeira coleta, cada instância saudável retorna `up=1`. Consulte as etapas de descoberta e SMTP para verificar os rótulos e os sinais em mais detalhe. [Integração e coleta do MS](#3e-coleta-de-métricas-do-ms-notificacoes-observabilidade---05)
+
+### 3H.3. Exercitar outbox, fila e DLQ
+
+Prepare uma fila e uma DLQ com nome exclusivo no vhost `/`. Use o exchange `notificacoes` com duas chaves exclusivas. A fila normal usa esse exchange como DLX, com a chave da DLQ. Deixe o binding da fila normal para depois do scrape da pendência da outbox.
+
+```bash
+nome="obs08-$ambiente-$(openssl rand -hex 4)"
+base_rabbit="http://$(compose_obs port rabbitmq 15672)"
+base_rabbit=${base_rabbit/0.0.0.0/127.0.0.1}
+rabbit_obs() {
+  local usuario senha
+  usuario=$(sed -n 's/^RABBITMQ_USER=//p' "$arquivo_env")
+  senha=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$arquivo_env")
+  curl -fsS -u "$usuario:$senha" -H 'Content-Type: application/json' "$@"
+}
+fila_obs() {
+  amostra_obs "rabbitmq_detailed_queue_messages{job=\"rabbitmq\",vhost=\"/\",queue=\"$1\"}"
+}
+```
+
+**Outbox pelo Bash.** Primeiro consulte `outbox_eventos_pendentes{job="backend"}` e `outbox_pendente_mais_antigo_idade_seconds{job="backend"}`. Insira um evento de seis minutos com a chave ainda sem binding. Guarde o UUID devolvido.
+
+```bash
+evento=$(psql_obs <<SQL
+INSERT INTO outbox_eventos (id, evento_id, tipo, exchange, routing_key, payload, criado_em)
+VALUES (gen_random_uuid(), gen_random_uuid(), 'TESTE_OBS08', 'notificacoes', '$nome',
+        '{}', now() - interval '6 minutes')
+RETURNING evento_id;
+SQL
+)
+printf 'Evento de teste %s\n' "$evento"
+psql_obs <<< "SELECT publicado_em, tentativas FROM outbox_eventos WHERE evento_id='$evento';"
+amostra_obs 'outbox_eventos_pendentes{job="backend"}'
+amostra_obs 'outbox_pendente_mais_antigo_idade_seconds{job="backend"}'
+```
+
+Aguarde um scrape enquanto `publicado_em` estiver nulo. A idade do mais antigo deve ficar acima de 300 s. Depois crie as duas filas e seus bindings.
+
+```bash
+rabbit_obs -X PUT -d '{"durable":false,"arguments":{}}' "$base_rabbit/api/queues/%2F/$nome.dlq"
+rabbit_obs -X PUT -d "$(jq -nc --arg dlq "$nome.dlq" \
+  '{durable:false,arguments:{"x-dead-letter-exchange":"notificacoes","x-dead-letter-routing-key":$dlq}}')" \
+  "$base_rabbit/api/queues/%2F/$nome"
+for destino in "$nome.dlq" "$nome"; do
+  rabbit_obs -X POST -d "$(jq -nc --arg chave "$destino" '{routing_key:$chave}')" \
+    "$base_rabbit/api/bindings/%2F/e/notificacoes/q/$destino"
+done
+psql_obs <<< "SELECT publicado_em IS NOT NULL FROM outbox_eventos WHERE evento_id='$evento';"
+fila_obs "$nome"
+```
+
+Após o próximo ciclo do publicador, o banco deve retornar `t`, a fila de teste deve ter uma mensagem e os gauges da outbox devem voltar ao patamar anterior na ausência de outras pendências.
+
+**Outbox pela interface.** No Swagger, use um chamado de teste. Como gestor, execute a atribuição a um técnico cadastrado com `POST /api/chamados/{CH}/atribuicao` e a versão atual de `GET /api/chamados/{CH}`. Acompanhe o painel de outbox e a entrega de notificação. Um evento publicado entre dois scrapes pode passar pelo fluxo sem aparecer como pendente no painel. Use a rota inicialmente sem binding do cenário Bash quando precisar observar a pendência. [Roteiro de atribuição](#7e-posicionamento-e-atribuição-chamado---06-e-chamado---07)
+
+**Fila e DLQ pelo Bash.** Faça uma ação por vez, com um scrape entre elas. A primeira retirada confirma a mensagem produzida pela outbox. A segunda entrega testa a rejeição.
+
+```bash
+get_obs() {
+  rabbit_obs -X POST -d "$(jq -nc --arg modo "$2" '{count:1,ackmode:$modo,encoding:"auto"}')" \
+    "$base_rabbit/api/queues/%2F/$1/get"
+}
+# Confira o message_id e observe 1 → 0 na fila.
+get_obs "$nome" ack_requeue_false | jq '.[0].properties.message_id'
+fila_obs "$nome"
+
+# Observe 0 → 1 na fila antes de rejeitar.
+rabbit_obs -X POST -d "$(jq -nc --arg chave "$nome" \
+  '{properties:{},routing_key:$chave,payload:"teste-dlq-obs08",payload_encoding:"string"}')" \
+  "$base_rabbit/api/exchanges/%2F/notificacoes/publish" | jq '.routed'
+fila_obs "$nome"
+
+# Rejeite sem requeue. Confira fila em 0 e DLQ em 1 após o scrape.
+get_obs "$nome" reject_requeue_false | jq '.[0].payload'
+fila_obs "$nome"
+fila_obs "$nome.dlq"
+
+# Confirme na DLQ o motivo da rejeição e observe a volta a 0.
+get_obs "$nome.dlq" ack_requeue_false | jq '.[0].properties.headers["x-death"]'
+fila_obs "$nome.dlq"
+```
+
+**Fila e DLQ pela interface.** No RabbitMQ Management, abra **Queues and Streams**. Crie duas filas com os nomes de teste e, na fila normal, preencha os argumentos `x-dead-letter-exchange` e `x-dead-letter-routing-key`. Em **Exchanges → notificacoes**, faça os dois bindings e publique uma mensagem de teste para a chave da fila normal. Abra sua página e confirme a primeira mensagem com **Get messages**, modo **Ack message requeue false**. Publique a segunda mensagem e use **Reject requeue false**. Abra a DLQ, confira `x-death` e confirme só a mensagem de teste. Compare a profundidade em **Grafana → RabbitMQ · Filas e DLQs** ou pelo Prometheus. Para observar um consumidor com mensagem em voo e a taxa de ACK, use o cenário específico. [Coleta do RabbitMQ](#3d-coleta-de-métricas-do-rabbitmq-observabilidade---04) · [RabbitMQ HTTP API](https://www.rabbitmq.com/docs/4.1/http-api-reference)
+
+### 3H.4. Validar violação de SLA
+
+| Pelo Bash | Pelo Swagger UI |
+| --- | --- |
+| Use o bloco de massa de **Outbox e SLA** do roteiro 3C com `psql_obs` no lugar de `psql_scrape`. Ele cria um chamado de teste com o relógio de resolução vencido. Use um código de contrato exclusivo se a massa já tiver sido usada. | Como gestor, cadastre uma política de teste com prazos curtos e em ordem crescente, como resposta 2, campo 4 e resolução 6 min para a prioridade usada. Vincule a política a um contrato vigente de um cliente de teste. Como usuário desse cliente, abra um chamado pelo Swagger e aguarde o prazo do relógio que permanecer aberto e a próxima execução da rotina. |
+| Registre `sla_violacoes_total{job="backend",relogio="RESOLUCAO"}` antes e depois. No banco, confira `violado_em = vence_em` e o evento `VIOLACAO` identificado pelo chamado. | Em `GET /api/chamados/{CH}`, confira o relógio em `VIOLADO` e `comViolacao: true`. Compare com o painel de violações do Grafana ou consulte a série por tipo de relógio no Prometheus. |
+
+Os prazos da política contam minutos da janela comercial. A rotina padrão roda a cada 15 min. O teste pelo Swagger aguarda o prazo real, e o relógio vencido criado pelo Bash agiliza a preparação. [Massa SQL do SLA](#3c-coleta-de-métricas-do-backend-observabilidade---03) · [Políticas de SLA](#4b-políticas-de-sla-versionadas-cadastro---03) · [Abertura de chamado](#7d-chamados-abertura-consulta-e-prioridade-chamado---03-a-chamado---05) · [Rotina de violação](#7l-rotinas-de-violação-e-de-validação-automática-chamado---14-e-chamado---15)
+
+### 3H.5. Conferir produção em leitura
+
+Valide o modelo usando o arquivo autorizado de ambiente. Inclua `-f infra/docker-compose.alertas-ms.yml` antes de `config` se ele fizer parte do deploy. Se usar o exemplo, registre que a validação cobre o modelo com valores ilustrativos.
+
+```bash
+docker compose --env-file .envs/.env.prod -f infra/docker-compose.yml \
+  -f infra/docker-compose.prod.yml config --quiet
+```
+
+Se produção já estiver acessível pelo caminho autorizado, consulte `/-/ready`, `/api/v1/targets`, `/api/v1/rules` e o dashboard. Registre ausência de acesso ou stack desligada como execução não verificada. Reserve as ações que geram massa ou alteram a stack para dev e test.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 
