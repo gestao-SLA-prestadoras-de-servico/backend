@@ -1,0 +1,13 @@
+services:
+  backend-app:
+    build:
+      target: test
+    env_file:
+      - ../.envs/.env.test
+
+  postgres:
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  keycloak:
+    command: start-dev --import-realm

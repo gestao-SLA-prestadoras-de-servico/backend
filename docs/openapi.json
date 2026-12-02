@@ -1,0 +1,3449 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "description" : "API REST do app-principal. Todo erro sai como Problem Details (RFC 9457) com o campo `codigo`; o catálogo está em docs/erros-api.md.",
+    "title" : "FlowSLA — app-principal",
+    "version" : "v1"
+  },
+  "servers" : [ {
+    "url" : "/"
+  } ],
+  "security" : [ {
+    "keycloak" : [ ]
+  } ],
+  "tags" : [ {
+    "description" : "Usuários, perfis e autenticação",
+    "name" : "Identidade"
+  }, {
+    "description" : "Clientes, contratos e políticas de SLA",
+    "name" : "Cadastro"
+  } ],
+  "paths" : {
+    "/api/chamados" : {
+      "get" : {
+        "description" : "Gestor vê todos; cliente, os da própria empresa; técnico, os atribuídos a ele. `clienteId` e `tecnicoSub` só valem para o gestor. Ordenação: `numero` (padrão, decrescente) ou `proximoVencimento` (prazo de SLA correndo mais próximo).",
+        "operationId" : "listar_4",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "estado",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "prioridade",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "comViolacao",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tecnicoSub",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "numero,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelChamadoView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar chamados",
+        "tags" : [ "Chamados" ]
+      },
+      "post" : {
+        "description" : "Somente CLIENTE, sob contrato vigente da própria empresa. Os três prazos de SLA são calculados na mesma transação; a prioridade sugerida não muda nenhum prazo.",
+        "operationId" : "abrir",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DadosAbertura"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChamadoView"
+                }
+              }
+            },
+            "description" : "Chamado aberto"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Abrir chamado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/contagem" : {
+      "get" : {
+        "description" : "Quantidade de chamados de cada estado, no que o usuário pode ver.",
+        "operationId" : "contagem",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "integer",
+                    "format" : "int64"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Contagem por estado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}" : {
+      "get" : {
+        "description" : "Com os três relógios de SLA, os atendimentos e a contagem de evidências. O técnico não recebe dados de contrato nem de política.",
+        "operationId" : "detalhar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Detalhe do chamado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/atendimento/conclusao" : {
+      "post" : {
+        "description" : "Somente o TECNICO atribuído, com o atendimento em andamento. Exige ao menos uma evidência (a ainda não processada já vale) e a descrição técnica; sem elas, 422 `EVIDENCIA_OBRIGATORIA` ou `DESCRICAO_TECNICA_OBRIGATORIA`. O chamado passa a RESOLVIDO e cumpre o SLA de resolução; o cliente recebe e-mail e os gestores com a preferência ativa, aviso.",
+        "operationId" : "concluirAtendimento",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Concluir o atendimento",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/atendimento/descricao" : {
+      "put" : {
+        "description" : "Somente o TECNICO atribuído, com o atendimento em andamento. Pode ser reescrita até a conclusão.",
+        "operationId" : "registrarDescricao",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Descricao"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Registrar a descrição técnica",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/atendimento/inicio" : {
+      "post" : {
+        "description" : "Somente o TECNICO atribuído, com o chamado em ATRIBUIDO. Cumpre o SLA de atendimento em campo no primeiro início do ciclo.",
+        "operationId" : "iniciarAtendimento",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Iniciar o atendimento",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/atribuicao" : {
+      "post" : {
+        "description" : "Somente GESTOR, em ABERTO, ATRIBUIDO ou EM_ATENDIMENTO. `version` é a do chamado lido: se mudou, 409. Em EM_ATENDIMENTO o chamado volta a ATRIBUIDO e o atendimento é interrompido. Nenhum prazo de SLA muda.",
+        "operationId" : "atribuir",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Atribuicao"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Atribuir ou reatribuir o técnico",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/cancelamento" : {
+      "post" : {
+        "description" : "Somente GESTOR, com motivo, em ABERTO, ATRIBUIDO ou EM_ATENDIMENTO. O atendimento em andamento é interrompido; o chamado cancelado não tem apuração de SLA.",
+        "operationId" : "cancelar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Cancelamento"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Cancelar chamado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/evidencias" : {
+      "get" : {
+        "description" : "Os três papéis, dentro do isolamento do chamado (outro cliente ou técnico não atribuído recebe 404). Agrupadas por atendimento e ordenadas por `enviadaEm`. Somente o GESTOR vê itens EXPURGADA, com o estado e os metadados, sem miniatura (RF-46, RN-104). Sem paginação.",
+        "operationId" : "listar_5",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/EvidenciasDoAtendimento"
+                  }
+                }
+              }
+            },
+            "description" : "Evidências por atendimento"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar evidências do chamado",
+        "tags" : [ "Evidências" ]
+      },
+      "post" : {
+        "description" : "Somente o TECNICO atribuído, com o atendimento em andamento. Multipart, campo `arquivo`: JPEG, PNG ou WebP de até 10 MB (o tipo vem dos bytes, não da extensão). A imagem é sanitizada (EXIF removido, rotação aplicada) e gravada antes da resposta; os derivados são gerados depois, e a evidência fica RECEBIDA. 413 `ARQUIVO_MUITO_GRANDE`; 422 `FORMATO_NAO_SUPORTADO`, `IMAGEM_MUITO_GRANDE`, `IMAGEM_INVALIDA` ou `TRANSICAO_INVALIDA` (sem atendimento em andamento).",
+        "operationId" : "enviar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "arquivo" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                },
+                "required" : [ "arquivo" ]
+              }
+            }
+          }
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EvidenciaRecebida"
+                }
+              }
+            },
+            "description" : "Evidência recebida"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "413" : {
+            "$ref" : "#/components/responses/ArquivoMuitoGrande"
+          },
+          "422" : {
+            "$ref" : "#/components/responses/RegraNegocio"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Enviar evidência",
+        "tags" : [ "Evidências" ]
+      }
+    },
+    "/api/chamados/{id}/historico" : {
+      "get" : {
+        "description" : "Linha do tempo filtrada pelo perfil; o gestor vê todos os eventos.",
+        "operationId" : "historico",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Histórico do chamado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/posicionamento" : {
+      "post" : {
+        "description" : "Somente GESTOR, em qualquer estado não final. Cumpre o SLA de resposta e envia o texto por e-mail ao cliente. Só uma vez: a segunda responde 422 `POSICIONAMENTO_JA_REGISTRADO`.",
+        "operationId" : "posicionar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Posicionamento"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Registrar o primeiro posicionamento",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/preferencia-notificacao" : {
+      "delete" : {
+        "description" : "Somente GESTOR; só a do próprio gestor.",
+        "operationId" : "desativarPreferencia",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Preferência inativa"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Desativar a minha preferência de notificação",
+        "tags" : [ "Chamados" ]
+      },
+      "put" : {
+        "description" : "Somente GESTOR. Avisa o próprio gestor quando o técnico concluir o atendimento deste chamado. Repetir não muda nada.",
+        "operationId" : "ativarPreferencia",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Preferência ativa"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Ativar a minha preferência de notificação",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/prioridade" : {
+      "put" : {
+        "description" : "Somente GESTOR, antes de RESOLVIDO. Recalcula os prazos que ainda correm; a mesma prioridade efetiva não altera nada.",
+        "operationId" : "alterarPrioridade",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NovaPrioridade"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Definir ou alterar a prioridade",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/reabertura" : {
+      "post" : {
+        "description" : "Somente CLIENTE da empresa do chamado, em RESOLVIDO, com justificativa. Volta a ATRIBUIDO com o mesmo técnico, cria um atendimento novo e reinicia os prazos de campo e de resolução. Chamado ENCERRADO: 422 `REABERTURA_NAO_PERMITIDA`. `version` é a do chamado lido: se mudou, 409.",
+        "operationId" : "reabrir",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Reabertura"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Reabrir o chamado resolvido",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/sla" : {
+      "get" : {
+        "description" : "Para quem pode ver o chamado: gestor, todos; cliente, os da própria empresa; técnico, os atribuídos a ele. Chamado cancelado ou ainda não encerrado: `apurado: false`.",
+        "operationId" : "consultar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SlaResponse"
+                }
+              }
+            },
+            "description" : "Apuração congelada no encerramento, ou `apurado: false`"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Resultado de SLA do chamado",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/chamados/{id}/validacao" : {
+      "post" : {
+        "description" : "Somente CLIENTE da empresa do chamado, em RESOLVIDO. Encerra o chamado e congela a apuração de SLA. `version` é a do chamado lido: se mudou, 409.",
+        "operationId" : "validar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Validacao"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Validar o chamado resolvido",
+        "tags" : [ "Chamados" ]
+      }
+    },
+    "/api/clientes" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado (20 por página, máximo 100); inclui inativos.",
+        "operationId" : "listar_3",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "razaoSocial",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "ativo",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "razaoSocial,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelClienteResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar clientes",
+        "tags" : [ "Cadastro" ]
+      },
+      "post" : {
+        "description" : "Somente GESTOR. O cliente nasce ativo.",
+        "operationId" : "criar_2",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DadosCliente"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClienteResponse"
+                }
+              }
+            },
+            "description" : "Cliente criado"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Cadastrar cliente",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/clientes/{id}" : {
+      "put" : {
+        "description" : "Somente GESTOR. Envie a `version` recebida na listagem (RN-117).",
+        "operationId" : "editar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EdicaoCliente"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ClienteResponse"
+                }
+              }
+            },
+            "description" : "Cliente atualizado, com a nova version"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "409" : {
+            "$ref" : "#/components/responses/ConflitoVersao"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Editar cliente",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/clientes/{id}/inativacao" : {
+      "post" : {
+        "description" : "Somente GESTOR. Idempotente; preserva o histórico (RN-07).",
+        "operationId" : "inativar_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Cliente inativo"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Inativar cliente",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/contratos" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado; `vigente` compara com a data de hoje.",
+        "operationId" : "listar_2",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "vigente",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "codigo,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelContratoResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar contratos",
+        "tags" : [ "Cadastro" ]
+      },
+      "post" : {
+        "description" : "Somente GESTOR. A vigência vale do início até 23:59:59 do fim, no fuso do sistema.",
+        "operationId" : "criar_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DadosContrato"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ContratoResponse"
+                }
+              }
+            },
+            "description" : "Contrato criado"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Cadastrar contrato",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/contratos/{id}/politica" : {
+      "put" : {
+        "description" : "Somente GESTOR. O contrato tem uma política por vez; chamados já abertos mantêm a versão da abertura (RN-02, RN-05). Política inexistente: 422.",
+        "operationId" : "vincularPolitica",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Vinculo"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ContratoResponse"
+                }
+              }
+            },
+            "description" : "Política vinculada"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Vincular ou trocar a política do contrato",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/evidencias/{id}" : {
+      "get" : {
+        "description" : "Somente o GESTOR. Retorna os metadados de rastreabilidade, inclusive no estado EXPURGADA, sem ler o conteúdo.",
+        "operationId" : "metadados",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MetadadosEvidencia"
+                }
+              }
+            },
+            "description" : "Metadados da evidência"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Consultar metadados da evidência",
+        "tags" : [ "Evidências" ]
+      }
+    },
+    "/api/evidencias/{id}/conteudo" : {
+      "get" : {
+        "description" : "Os três papéis, dentro do isolamento do chamado (senão 404). `variante`: `visualizacao` (padrão, JPEG de até 1280 px), `miniatura` (JPEG de até 320 px) ou `original`. Se o derivado pedido ainda não existe (evidência RECEBIDA, PROCESSANDO ou FALHA), serve o original. Resposta em streaming, com `Content-Type`, `Content-Length`, `ETag` forte e `Cache-Control: private, no-cache` (o navegador revalida sempre, então perder o acesso vale na hora); `If-None-Match` igual responde 304 sem ler o storage. Evidência EXPURGADA: 410 `EVIDENCIA_EXPURGADA`. Variante desconhecida: 400.",
+        "operationId" : "conteudo",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "variante",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "visualizacao",
+            "enum" : [ "visualizacao", "miniatura", "original" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/*" : { }
+            },
+            "description" : "Bytes da imagem"
+          },
+          "304" : {
+            "description" : "Não modificado (`If-None-Match`)"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "410" : {
+            "$ref" : "#/components/responses/EvidenciaExpurgada"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/ServicoIndisponivel"
+          }
+        },
+        "summary" : "Baixar o conteúdo da evidência",
+        "tags" : [ "Evidências" ]
+      }
+    },
+    "/api/evidencias/{id}/reprocessamento" : {
+      "post" : {
+        "description" : "Somente o GESTOR. A evidência precisa estar em FALHA (senão 422 `REPROCESSAMENTO_NAO_PERMITIDO`): volta a RECEBIDA, é auditada e um novo evento de processamento entra na outbox.",
+        "operationId" : "reprocessar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EvidenciaRecebida"
+                }
+              }
+            },
+            "description" : "Evidência recolocada na fila de processamento"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "422" : {
+            "$ref" : "#/components/responses/RegraNegocio"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Reprocessar evidência com falha",
+        "tags" : [ "Evidências" ]
+      }
+    },
+    "/api/me/contratos" : {
+      "get" : {
+        "description" : "Somente CLIENTE. A empresa vem do usuário autenticado.",
+        "operationId" : "meus",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "codigo,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelContratoResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Contratos vigentes da minha empresa",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/politicas" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado, com a versão atual de cada uma.",
+        "operationId" : "listar_1",
+        "parameters" : [ {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "nome,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelPoliticaResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar políticas de SLA",
+        "tags" : [ "Cadastro" ]
+      },
+      "post" : {
+        "description" : "Somente GESTOR. Cria a política com a versão 1. Em cada prioridade, resposta < campo < resolução (RN-30); senão, 422 ORDEM_PRAZOS_INVALIDA.",
+        "operationId" : "criar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DadosPolitica"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PoliticaResponse"
+                }
+              }
+            },
+            "description" : "Política criada"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Cadastrar política de SLA",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/politicas/{id}/versoes" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado, da mais nova para a mais antiga.",
+        "operationId" : "versoes",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "numero,DESC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Histórico de versões da política",
+        "tags" : [ "Cadastro" ]
+      },
+      "post" : {
+        "description" : "Somente GESTOR. Não existe edição: as versões anteriores ficam como estão, e chamados já abertos mantêm os prazos da sua versão (RN-04, RN-05).",
+        "operationId" : "novaVersao",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DadosVersao"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VersaoResponse"
+                }
+              }
+            },
+            "description" : "Versão criada"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Criar nova versão da política",
+        "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/tecnicos" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado (20 por página, máximo 100), para escolher o técnico na atribuição e na inativação. Sem `ativos`, lista os ativos.",
+        "operationId" : "listar_6",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "ativos",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "nome,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelTecnicoResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar técnicos",
+        "tags" : [ "Identidade" ]
+      }
+    },
+    "/api/usuarios" : {
+      "get" : {
+        "description" : "Somente GESTOR. Paginado (20 por página, máximo 100); inclui inativos. O perfil é a cópia local, só para consulta (RN-130).",
+        "operationId" : "listar",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "perfil",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CLIENTE", "TECNICO", "GESTOR" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "ativo",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "description" : "Zero-based page index (0..N)",
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 0,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "The size of the page to be returned",
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "default" : 20,
+            "minimum" : 1
+          }
+        }, {
+          "description" : "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "default" : [ "nome,ASC" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelUsuarioResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Listar usuários",
+        "tags" : [ "Identidade" ]
+      },
+      "post" : {
+        "description" : "Somente GESTOR. Cria a conta no Keycloak com o papel e o registro local; o usuário recebe por e-mail o link para definir a senha (o sistema nunca recebe senha).",
+        "operationId" : "cadastrar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NovoUsuario"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsuarioCadastrado"
+                }
+              }
+            },
+            "description" : "Usuário cadastrado; emailDefinicaoSenhaEnviado=false se o e-mail falhou"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "409" : {
+            "$ref" : "#/components/responses/Conflito"
+          },
+          "422" : {
+            "$ref" : "#/components/responses/RegraNegocio"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/ServicoIndisponivel"
+          }
+        },
+        "summary" : "Cadastrar usuário",
+        "tags" : [ "Identidade" ]
+      }
+    },
+    "/api/usuarios/me" : {
+      "get" : {
+        "description" : "Qualquer perfil. Identificado pelo sub do token.",
+        "operationId" : "me",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsuarioResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Usuário autenticado",
+        "tags" : [ "Identidade" ]
+      }
+    },
+    "/api/usuarios/{id}/chamados-a-transferir" : {
+      "get" : {
+        "description" : "Somente GESTOR. Quantos chamados do técnico estão em ATRIBUIDO, EM_ATENDIMENTO e RESOLVIDO: são os que passam ao substituto ao inativá-lo. Usuário que não é técnico: zeros.",
+        "operationId" : "chamadosATransferir",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Chamados a transferir na inativação",
+        "tags" : [ "Identidade" ]
+      }
+    },
+    "/api/usuarios/{id}/inativacao" : {
+      "post" : {
+        "description" : "Somente GESTOR. Desabilita a conta no Keycloak e preserva o registro. Idempotente. Técnico com chamados não finalizados exige `substitutoId`, o id de outro técnico ativo. Códigos 422: SUBSTITUTO_OBRIGATORIO, SUBSTITUTO_INVALIDO, AUTOINATIVACAO_NAO_PERMITIDA, ULTIMO_GESTOR_ATIVO.",
+        "operationId" : "inativar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Inativacao"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Usuário inativo"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NaoEncontrado"
+          },
+          "422" : {
+            "$ref" : "#/components/responses/RegraNegocio"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          },
+          "503" : {
+            "$ref" : "#/components/responses/ServicoIndisponivel"
+          }
+        },
+        "summary" : "Inativar usuário",
+        "tags" : [ "Identidade" ]
+      }
+    }
+  },
+  "components" : {
+    "responses" : {
+      "AcessoNegado" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "ACESSO_NEGADO" : {
+                "value" : {
+                  "codigo" : "ACESSO_NEGADO",
+                  "detail" : "Sem permissão para esta operação.",
+                  "status" : 403,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Papel sem permissão para a operação"
+      },
+      "ArquivoMuitoGrande" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "ARQUIVO_MUITO_GRANDE" : {
+                "value" : {
+                  "codigo" : "ARQUIVO_MUITO_GRANDE",
+                  "detail" : "Maximum upload size exceeded",
+                  "status" : 413,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Arquivo acima de 10 MB (RN-75)"
+      },
+      "Conflito" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "USUARIO_JA_EXISTE" : {
+                "value" : {
+                  "codigo" : "USUARIO_JA_EXISTE",
+                  "detail" : "Já existe uma conta com este username ou e-mail.",
+                  "status" : 409,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Conflito com registro existente"
+      },
+      "ConflitoVersao" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "CONFLITO_VERSAO" : {
+                "value" : {
+                  "codigo" : "CONFLITO_VERSAO",
+                  "detail" : "O registro foi alterado por outra operação. Recarregue os dados e tente novamente.",
+                  "status" : 409,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Registro alterado por outra operação (RN-117)"
+      },
+      "ErroInterno" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "ERRO_INTERNO" : {
+                "value" : {
+                  "codigo" : "ERRO_INTERNO",
+                  "detail" : "Erro interno. Tente novamente mais tarde.",
+                  "status" : 500,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Erro inesperado"
+      },
+      "EvidenciaExpurgada" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "EVIDENCIA_EXPURGADA" : {
+                "value" : {
+                  "codigo" : "EVIDENCIA_EXPURGADA",
+                  "detail" : "A evidência foi expurgada.",
+                  "status" : 410,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Evidência expurgada: o arquivo não existe mais (RN-81)"
+      },
+      "NaoAutenticado" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "NAO_AUTENTICADO" : {
+                "value" : {
+                  "codigo" : "NAO_AUTENTICADO",
+                  "detail" : "Autenticação necessária.",
+                  "status" : 401,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Sem token, token inválido ou usuário inativo"
+      },
+      "NaoEncontrado" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "RECURSO_NAO_ENCONTRADO" : {
+                "value" : {
+                  "codigo" : "RECURSO_NAO_ENCONTRADO",
+                  "detail" : "Recurso não encontrado.",
+                  "status" : 404,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Recurso inexistente ou de outro cliente"
+      },
+      "RegraNegocio" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "TRANSICAO_INVALIDA" : {
+                "value" : {
+                  "codigo" : "TRANSICAO_INVALIDA",
+                  "detail" : "Chamado ENCERRADO não aceita transição.",
+                  "status" : 422,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Regra de negócio violada (ver catálogo)"
+      },
+      "ServicoIndisponivel" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "SERVICO_INDISPONIVEL" : {
+                "value" : {
+                  "codigo" : "SERVICO_INDISPONIVEL",
+                  "detail" : "Serviço temporariamente indisponível. Tente novamente em instantes.",
+                  "status" : 503,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Serviço externo fora do ar ou lento (RN-137)"
+      },
+      "Validacao" : {
+        "content" : {
+          "application/problem+json" : {
+            "examples" : {
+              "VALIDACAO" : {
+                "value" : {
+                  "codigo" : "VALIDACAO",
+                  "detail" : "Um ou mais campos são inválidos.",
+                  "erros" : [ {
+                    "campo" : "emailContato",
+                    "mensagem" : "must be a well-formed email address"
+                  } ],
+                  "status" : 400,
+                  "type" : "about:blank"
+                }
+              }
+            },
+            "schema" : {
+              "$ref" : "#/components/schemas/Problema"
+            }
+          }
+        },
+        "description" : "Requisição inválida"
+      }
+    },
+    "schemas" : {
+      "AtendimentoView" : {
+        "type" : "object",
+        "properties" : {
+          "descricaoTecnica" : {
+            "type" : "string"
+          },
+          "encerradoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "PENDENTE", "EM_ANDAMENTO", "CONCLUIDO", "INTERROMPIDO" ]
+          },
+          "evidencias" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "iniciadoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "Atribuicao" : {
+        "type" : "object",
+        "properties" : {
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "tecnicoSub", "version" ]
+      },
+      "Cancelamento" : {
+        "type" : "object",
+        "properties" : {
+          "motivo" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "motivo" ]
+      },
+      "ChamadoCliente" : {
+        "type" : "object",
+        "properties" : {
+          "abertoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "atendimentos" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AtendimentoView"
+            }
+          },
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "comViolacao" : {
+            "type" : "boolean"
+          },
+          "contratoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "descricao" : {
+            "type" : "string"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          },
+          "estadoFinalEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "local" : {
+            "type" : "string"
+          },
+          "numero" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "politicaVersaoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "posicionadoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "posicionamento" : {
+            "type" : "string"
+          },
+          "prioridade" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadeDefinida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadePadrao" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadeSugerida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "proximoVencimento" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioView"
+            }
+          },
+          "resolvidoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "titulo" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ChamadoGestor" : {
+        "type" : "object",
+        "properties" : {
+          "abertoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "atendimentos" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AtendimentoView"
+            }
+          },
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "comViolacao" : {
+            "type" : "boolean"
+          },
+          "contratoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "descricao" : {
+            "type" : "string"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          },
+          "estadoFinalEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "local" : {
+            "type" : "string"
+          },
+          "notificarConclusao" : {
+            "type" : "boolean"
+          },
+          "numero" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "politicaVersaoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "posicionadoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "posicionamento" : {
+            "type" : "string"
+          },
+          "prioridade" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadeDefinida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadePadrao" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadeSugerida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "proximoVencimento" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioView"
+            }
+          },
+          "resolvidoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "titulo" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ChamadoTecnico" : {
+        "type" : "object",
+        "properties" : {
+          "abertoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "atendimentos" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AtendimentoView"
+            }
+          },
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "comViolacao" : {
+            "type" : "boolean"
+          },
+          "descricao" : {
+            "type" : "string"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          },
+          "estadoFinalEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "local" : {
+            "type" : "string"
+          },
+          "numero" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "prioridade" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "prioridadeSugerida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "proximoVencimento" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioView"
+            }
+          },
+          "resolvidoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "titulo" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ChamadoView" : {
+        "oneOf" : [ {
+          "$ref" : "#/components/schemas/ChamadoGestor"
+        }, {
+          "$ref" : "#/components/schemas/ChamadoCliente"
+        }, {
+          "$ref" : "#/components/schemas/ChamadoTecnico"
+        } ]
+      },
+      "ClienteResponse" : {
+        "type" : "object",
+        "properties" : {
+          "ativo" : {
+            "type" : "boolean"
+          },
+          "emailContato" : {
+            "type" : "string"
+          },
+          "endereco" : {
+            "$ref" : "#/components/schemas/Endereco"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "razaoSocial" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "ContratoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "codigo" : {
+            "type" : "string"
+          },
+          "fimVigencia" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "inicioVigencia" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "politicaId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "DadosAbertura" : {
+        "type" : "object",
+        "properties" : {
+          "contratoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "descricao" : {
+            "type" : "string",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "local" : {
+            "type" : "string",
+            "maxLength" : 300,
+            "minLength" : 0
+          },
+          "prioridadeSugerida" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "titulo" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "contratoId", "descricao", "local", "titulo" ]
+      },
+      "DadosCliente" : {
+        "type" : "object",
+        "properties" : {
+          "emailContato" : {
+            "type" : "string",
+            "format" : "email",
+            "example" : "contato@norte.com.br",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "endereco" : {
+            "$ref" : "#/components/schemas/Endereco"
+          },
+          "razaoSocial" : {
+            "type" : "string",
+            "example" : "Refrigeração Norte Ltda",
+            "maxLength" : 200,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "emailContato", "endereco", "razaoSocial" ]
+      },
+      "DadosContrato" : {
+        "type" : "object",
+        "properties" : {
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "codigo" : {
+            "type" : "string",
+            "example" : "CT-2026-001",
+            "maxLength" : 50,
+            "minLength" : 0
+          },
+          "fimVigencia" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-12-31"
+          },
+          "inicioVigencia" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-01-01"
+          }
+        },
+        "required" : [ "clienteId", "codigo", "fimVigencia", "inicioVigencia" ]
+      },
+      "DadosPolitica" : {
+        "type" : "object",
+        "properties" : {
+          "nome" : {
+            "type" : "string",
+            "example" : "Contrato Ouro",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "prazos" : {
+            "$ref" : "#/components/schemas/PrazosPorPrioridade"
+          },
+          "prioridadePadrao" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          }
+        },
+        "required" : [ "nome", "prazos", "prioridadePadrao" ]
+      },
+      "DadosVersao" : {
+        "type" : "object",
+        "properties" : {
+          "prazos" : {
+            "$ref" : "#/components/schemas/PrazosPorPrioridade"
+          },
+          "prioridadePadrao" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          }
+        },
+        "required" : [ "prazos", "prioridadePadrao" ]
+      },
+      "Descricao" : {
+        "type" : "object",
+        "properties" : {
+          "descricao" : {
+            "type" : "string",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "descricao" ]
+      },
+      "EdicaoCliente" : {
+        "type" : "object",
+        "properties" : {
+          "emailContato" : {
+            "type" : "string",
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "endereco" : {
+            "$ref" : "#/components/schemas/Endereco"
+          },
+          "razaoSocial" : {
+            "type" : "string",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64",
+            "example" : 0
+          }
+        },
+        "required" : [ "emailContato", "endereco", "razaoSocial", "version" ]
+      },
+      "Endereco" : {
+        "type" : "object",
+        "properties" : {
+          "bairro" : {
+            "type" : "string",
+            "example" : "Aldeota",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "cep" : {
+            "type" : "string",
+            "example" : "60150160",
+            "minLength" : 1,
+            "pattern" : "\\d{8}"
+          },
+          "cidade" : {
+            "type" : "string",
+            "example" : "Fortaleza",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "complemento" : {
+            "type" : "string",
+            "example" : "Sala 301",
+            "maxLength" : 100,
+            "minLength" : 0
+          },
+          "logradouro" : {
+            "type" : "string",
+            "example" : "Av. Santos Dumont",
+            "maxLength" : 200,
+            "minLength" : 0
+          },
+          "numero" : {
+            "type" : "string",
+            "example" : "1500",
+            "maxLength" : 20,
+            "minLength" : 0
+          },
+          "uf" : {
+            "type" : "string",
+            "example" : "CE",
+            "minLength" : 1,
+            "pattern" : "[A-Z]{2}"
+          }
+        },
+        "required" : [ "bairro", "cep", "cidade", "logradouro", "numero", "uf" ]
+      },
+      "EvidenciaRecebida" : {
+        "type" : "object",
+        "properties" : {
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "RECEBIDA", "PROCESSANDO", "DISPONIVEL", "FALHA", "EXPURGADA" ]
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "EvidenciasDoAtendimento" : {
+        "type" : "object",
+        "properties" : {
+          "atendimentoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "evidencias" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ItemEvidencia"
+            }
+          }
+        }
+      },
+      "Inativacao" : {
+        "type" : "object",
+        "properties" : {
+          "substitutoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "ItemEvidencia" : {
+        "type" : "object",
+        "properties" : {
+          "enviadaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "RECEBIDA", "PROCESSANDO", "DISPONIVEL", "FALHA", "EXPURGADA" ]
+          },
+          "expurgadaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "hashSha256" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "tamanho" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tipoConteudo" : {
+            "type" : "string"
+          }
+        }
+      },
+      "MetadadosEvidencia" : {
+        "type" : "object",
+        "properties" : {
+          "atendimentoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "chamadoId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "enviadaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "RECEBIDA", "PROCESSANDO", "DISPONIVEL", "FALHA", "EXPURGADA" ]
+          },
+          "expurgadaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "hashSha256" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "NovaPrioridade" : {
+        "type" : "object",
+        "properties" : {
+          "prioridade" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          }
+        },
+        "required" : [ "prioridade" ]
+      },
+      "NovoUsuario" : {
+        "type" : "object",
+        "properties" : {
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid",
+            "description" : "Empresa cliente: obrigatória para CLIENTE, proibida para TECNICO e GESTOR"
+          },
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "example" : "ana.lima@norte.com.br",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "nome" : {
+            "type" : "string",
+            "example" : "Ana Lima",
+            "maxLength" : 150,
+            "minLength" : 0
+          },
+          "perfil" : {
+            "type" : "string",
+            "enum" : [ "CLIENTE", "TECNICO", "GESTOR" ],
+            "example" : "CLIENTE"
+          }
+        },
+        "required" : [ "email", "nome", "perfil" ]
+      },
+      "PageMetadata" : {
+        "type" : "object",
+        "properties" : {
+          "number" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "totalElements" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "number", "size", "totalElements", "totalPages" ]
+      },
+      "PagedModelChamadoView" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ChamadoView"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelClienteResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ClienteResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelContratoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ContratoResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelPoliticaResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PoliticaResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelTecnicoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TecnicoResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PagedModelUsuarioResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UsuarioResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
+      },
+      "PoliticaResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "versaoAtual" : {
+            "$ref" : "#/components/schemas/VersaoResponse"
+          }
+        }
+      },
+      "Posicionamento" : {
+        "type" : "object",
+        "properties" : {
+          "texto" : {
+            "type" : "string",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "texto" ]
+      },
+      "Prazos" : {
+        "type" : "object",
+        "properties" : {
+          "campo" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 540,
+            "exclusiveMinimum" : 0
+          },
+          "resolucao" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 1080,
+            "exclusiveMinimum" : 0
+          },
+          "resposta" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 120,
+            "exclusiveMinimum" : 0
+          }
+        }
+      },
+      "PrazosPorPrioridade" : {
+        "type" : "object",
+        "properties" : {
+          "alta" : {
+            "$ref" : "#/components/schemas/Prazos"
+          },
+          "normal" : {
+            "$ref" : "#/components/schemas/Prazos"
+          }
+        },
+        "required" : [ "alta", "normal" ]
+      },
+      "Problema" : {
+        "type" : "object",
+        "description" : "Problem Details (RFC 9457) com o código estável do erro",
+        "properties" : {
+          "codigo" : {
+            "type" : "string",
+            "description" : "Ver docs/erros-api.md"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "erros" : {
+            "type" : "array",
+            "description" : "Só em VALIDACAO: um item por campo",
+            "items" : {
+              "type" : "object",
+              "properties" : {
+                "campo" : {
+                  "type" : "string"
+                },
+                "mensagem" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "instance" : {
+            "type" : "string",
+            "example" : "/api/clientes"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32",
+            "example" : 400
+          },
+          "title" : {
+            "type" : "string",
+            "example" : "Bad Request"
+          },
+          "type" : {
+            "type" : "string",
+            "example" : "about:blank"
+          }
+        }
+      },
+      "Reabertura" : {
+        "type" : "object",
+        "properties" : {
+          "justificativa" : {
+            "type" : "string",
+            "maxLength" : 1000,
+            "minLength" : 0
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "justificativa", "version" ]
+      },
+      "Relogio" : {
+        "type" : "object",
+        "properties" : {
+          "cumpridoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "prazoMinutos" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "resultado" : {
+            "type" : "string",
+            "enum" : [ "CUMPRIDO", "VIOLADO" ]
+          },
+          "tipo" : {
+            "type" : "string",
+            "enum" : [ "RESPOSTA", "CAMPO", "RESOLUCAO" ]
+          },
+          "venceEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "violadoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "violouEmCicloAnterior" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "RelogioView" : {
+        "type" : "object",
+        "properties" : {
+          "ativo" : {
+            "type" : "boolean"
+          },
+          "ciclo" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cumpridoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "CORRENDO", "CUMPRIDO", "VIOLADO" ]
+          },
+          "marcoInicial" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "prazoMinutos" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tipo" : {
+            "type" : "string",
+            "enum" : [ "RESPOSTA", "CAMPO", "RESOLUCAO" ]
+          },
+          "venceEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "violadoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "SlaResponse" : {
+        "type" : "object",
+        "properties" : {
+          "apurado" : {
+            "type" : "boolean"
+          },
+          "congeladaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "prioridade" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Relogio"
+            }
+          }
+        }
+      },
+      "TecnicoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "chamadosNaoFinalizados" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "sub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "UsuarioCadastrado" : {
+        "type" : "object",
+        "properties" : {
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "emailDefinicaoSenhaEnviado" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "perfil" : {
+            "type" : "string",
+            "enum" : [ "CLIENTE", "TECNICO", "GESTOR" ]
+          },
+          "sub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "UsuarioResponse" : {
+        "type" : "object",
+        "properties" : {
+          "ativo" : {
+            "type" : "boolean"
+          },
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "perfil" : {
+            "type" : "string",
+            "enum" : [ "CLIENTE", "TECNICO", "GESTOR" ]
+          },
+          "sub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
+      "Validacao" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "version" ]
+      },
+      "VersaoResponse" : {
+        "type" : "object",
+        "properties" : {
+          "criadaEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "criadaPor" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "numero" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "prazos" : {
+            "$ref" : "#/components/schemas/PrazosPorPrioridade"
+          },
+          "prioridadePadrao" : {
+            "type" : "string",
+            "enum" : [ "ALTA", "NORMAL" ]
+          }
+        }
+      },
+      "Vinculo" : {
+        "type" : "object",
+        "properties" : {
+          "politicaId" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        },
+        "required" : [ "politicaId" ]
+      }
+    },
+    "securitySchemes" : {
+      "keycloak" : {
+        "description" : "Login no Keycloak (realm flowsla). No Swagger UI: Authorize → client flowsla-swagger.",
+        "flows" : {
+          "authorizationCode" : {
+            "authorizationUrl" : "http://localhost:8081/realms/flowsla/protocol/openid-connect/auth",
+            "scopes" : {
+              "openid" : "Identidade do usuário"
+            },
+            "tokenUrl" : "http://localhost:8081/realms/flowsla/protocol/openid-connect/token"
+          }
+        },
+        "type" : "oauth2"
+      }
+    }
+  }
+}
