@@ -359,6 +359,21 @@ A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAF
 
 O Grafana provisiona **FlowSLA — Observabilidade** na pasta **FlowSLA**, em `/d/flowsla-observabilidade`. O JSON em `infra/grafana/dashboards/` é a fonte do dashboard. Nele, `0` é um valor medido, `No data` indica que a consulta ainda não tem amostras suficientes e `DOWN` indica que o Prometheus falhou ao coletar o alvo. A [seção 3F](docs/plano-testes-manuais.md#3f-dashboard-consolidado-observabilidade---06) mostra como reproduzir e conferir os três casos.
 
+O Prometheus avalia as regras de `infra/prometheus/rules/` a cada 15 s. O Grafana exibe seus estados em **Alerting → Alert rules**, pelo datasource `prometheus`, em modo somente leitura. Os alertas são para acompanhamento nesse painel, sem destinos de notificação.
+
+| Regra | Condição contínua para disparo |
+| --- | --- |
+| `AlvoIndisponivel` | Backend ou RabbitMQ com `up=0` por 1 min, por instância. |
+| `OutboxAntiga` | Idade do pendente mais antigo acima de 5 min por 2 min. A outbox vazia registra idade `0`. |
+| `MensagemEmDlq` | Ao menos uma mensagem em uma fila `.dlq` do vhost `/` por 1 min, por fila. |
+| `MsNotificacoesIndisponivel` | Nenhuma réplica saudável descoberta por 1 min. Ativação por overlay. |
+
+Depois que a condição cessa, a regra mantém o alerta disparado por mais 30 s. Séries ausentes de outbox ou DLQ não ativam alertas. Se uma série sumir durante um incidente, confira `up` e **Targets** no Prometheus antes de concluir que a fila foi drenada.
+
+Quando o deploy exigir o MS de notificações, acrescente `-f infra/docker-compose.alertas-ms.yml` depois dos arquivos Compose do ambiente. Em dev, `--profile ms` sobe o serviço e o overlay habilita a regra. Uma réplica saudável basta para mantê-la normal, mesmo que um endereço anterior ainda esteja no DNS.
+
+Ao atualizar, use os arquivos Compose do ambiente e execute `up -d --no-deps --force-recreate prometheus grafana` para carregar as regras e o datasource com os volumes atuais. Confira `/api/v1/rules` no Prometheus e **Alerting → Alert rules** no Grafana. A [seção 3G](docs/plano-testes-manuais.md#3g-alertas-operacionais-observabilidade---07) detalha a validação com `promtool` e em dev isolado.
+
 ## Como executar os testes:
 
 > [!IMPORTANT]
@@ -420,11 +435,13 @@ Convenções transversais ficam em arquivo próprio em `docs/` (ex.: `docs/conve
 │   │   └── realm-flowsla.json # Realm importado na subida (papéis, clients, gestor inicial, SMTP)
 │   ├── postgres
 │   │   └── init.sql # Bancos e usuários do PostgreSQL compartilhado
+│   ├── prometheus # Configuração de coleta, regras de alerta e testes do promtool
 │   ├── rabbitmq
 │   │   ├── generate_definitions.py # Gera o definitions.json (usuário de .envs + topologia) a cada subida
 │   │   ├── rabbitmq.conf # Carrega o definitions.json no boot
 │   │   ├── topologia.json # Exchanges, filas e DLQs; fonte única com o ms-notificacoes
 │   │   └── enabled_plugins
+│   ├── docker-compose.alertas-ms.yml # Regra de disponibilidade do MS por adesão
 │   ├── docker-compose.dev.yml
 │   ├── docker-compose.prod.yml
 │   ├── docker-compose.test.yml

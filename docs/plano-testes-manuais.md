@@ -1,6 +1,6 @@
 # Plano de testes manuais — o que já está implementado
 
-> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 06]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
+> Cobre: [plataforma - 06] OpenAPI, [autenticação - 01] a [autenticação - 04], [auditoria - 01], [cadastro - 01], [relatorio - 02] e [observabilidade - 01] a [observabilidade - 07]. Ambiente: **dev**. Tempo estimado: 40–60 min, mais a inicialização das cópias e a espera pela validade dos tokens nas seções de observabilidade.
 >
 > Ferramentas: navegador (Swagger UI, console do Keycloak, Mailpit) e terminal (`curl`, `docker`). Os blocos marcados **Terminal** rodam na raiz do backend.
 
@@ -823,6 +823,154 @@ curl -fsS --user "$rabbit_user_ms:$rabbit_senha_ms" -H 'Content-Type: applicatio
 ```
 
 Ao terminar, encerre o projeto descartável com `compose_dashboard down -v --rmi local` na mesma cópia. Depois, volte à raiz com `cd "$origem_obs06"` e remova a cópia com `rm -rf -- "$copia_obs06"`.
+
+## 3G. Alertas operacionais ([observabilidade - 07])
+
+**Validar as regras.** Na raiz do backend, use a imagem fixada no Compose.
+
+```bash
+promtool_obs07() {
+  docker run --rm --entrypoint /bin/promtool -v "$PWD/infra/prometheus:/work:ro,z" \
+    -w /work prom/prometheus:v3.16.0 "$@"
+}
+promtool_obs07 check rules rules/operacionais.yml rules/ms-notificacoes.yml
+promtool_obs07 test rules alertas.test.yml
+```
+
+**Preparar o dev isolado.** Use Bash, Docker Compose, `curl`, `jq`, `openssl` e um navegador. Na raiz do backend, copie os repositórios para um diretório descartável. O projeto abaixo tem rede, volumes, credenciais e portas próprios.
+
+```bash
+origem_obs07=$PWD
+copia_obs07=$(mktemp -d /tmp/flowsla-obs07-XXXXXX)
+sufixo_obs07=${copia_obs07##*-}
+projeto_obs07=flowsla-obs07-${sufixo_obs07,,}
+for repo in backend ms-notifications; do
+  origem_repo="$origem_obs07/../$repo"
+  mkdir "$copia_obs07/$repo"
+  git -C "$origem_repo" ls-files --cached --others --exclude-standard -z |
+    while IFS= read -r -d '' arquivo; do
+      if [ -f "$origem_repo/$arquivo" ]; then printf '%s\0' "$arquivo"; fi
+    done |
+    tar -C "$origem_repo" --null -T - -cf - | tar -xf - -C "$copia_obs07/$repo"
+done
+cd "$copia_obs07/backend"
+cp .envs/.env.dev.example .envs/.env.dev
+chmod 600 .envs/.env.dev
+sed -i -E '/^(ENVIRONMENT|KEYCLOAK_HOSTNAME_URL|KEYCLOAK_ISSUER_URI|KEYCLOAK_METRICS_CLIENT_SECRET|RABBITMQ_PASSWORD|GRAFANA_ADMIN_PASSWORD)=/d' .envs/.env.dev
+printf 'ENVIRONMENT=%s\nKEYCLOAK_HOSTNAME_URL=http://keycloak:8080\nKEYCLOAK_ISSUER_URI=http://keycloak:8080/realms/flowsla\nKEYCLOAK_METRICS_CLIENT_SECRET=%s\nRABBITMQ_PASSWORD=%s\nGRAFANA_ADMIN_PASSWORD=%s\n' \
+  "${projeto_obs07#flowsla-}" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" \
+  "$(openssl rand -hex 24)" >> .envs/.env.dev
+
+cat > infra/docker-compose.verificacao.yml <<'YAML'
+services:
+  backend-app:
+    ports: !override ["127.0.0.1::8080"]
+  keycloak:
+    ports: !reset []
+  rabbitmq:
+    ports: !override ["127.0.0.1::15672"]
+  minio:
+    ports: !reset []
+  mailpit:
+    ports: !reset []
+  prometheus:
+    ports: !override ["127.0.0.1::9090"]
+  grafana:
+    ports: !override ["127.0.0.1::3000"]
+  ms-notificacoes:
+    ports: !reset []
+YAML
+
+sed -i 's/mvn -B verify/mvn -B -DskipTests package/' ../ms-notifications/Dockerfile
+if command -v selinuxenabled >/dev/null && selinuxenabled; then
+  chcon -R -t container_file_t infra/rabbitmq
+fi
+compose_obs07() {
+  docker compose -p "$projeto_obs07" --env-file .envs/.env.dev \
+    -f infra/docker-compose.yml -f infra/docker-compose.dev.yml \
+    -f infra/docker-compose.verificacao.yml "$@"
+}
+compose_alertas_ms() {
+  compose_obs07 -f infra/docker-compose.alertas-ms.yml "$@"
+}
+compose_obs07 up -d --wait --wait-timeout 450 backend-app prometheus grafana
+```
+
+Aguarde `Started BackendApplication` em `compose_obs07 logs backend-app` antes de gerar a massa. Se o RabbitMQ sair com `.erlang.cookie: eacces`, ajuste o cookie apenas no volume descartável e retome a subida.
+
+```bash
+compose_obs07 run --rm --no-deps --user root --entrypoint /bin/sh rabbitmq -ec \
+  'chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie'
+compose_obs07 up -d --wait --wait-timeout 450 backend-app prometheus grafana
+```
+
+Se o Keycloak ou o Grafana atingirem o limite do healthcheck durante a inicialização, acompanhe `compose_obs07 logs -f keycloak grafana` e retome a subida quando estiverem prontos.
+
+**Conferir os estados.** Resolva os endereços com o bloco abaixo e abra `$base_grafana_obs07/alerting/list` com a conta do Grafana da cópia. Selecione **List** para ver os indicadores **Normal**, **Pending** e **Firing** junto às regras. A API mostra o estado de cada regra, os rótulos das instâncias ativas e quando ficaram pendentes. Atualize a tela após cada mudança. Depois que backend e RabbitMQ tiverem `up=1` e terminar a janela de recuperação de eventuais alertas da subida, confira apenas as três regras padrão inativas.
+
+```bash
+base_prom_obs07="http://$(compose_obs07 port prometheus 9090)"
+base_rabbit_obs07="http://$(compose_obs07 port rabbitmq 15672)"
+base_grafana_obs07="http://$(compose_obs07 port grafana 3000)"
+rules_obs07() {
+  curl -fsS "$base_prom_obs07/api/v1/rules?type=alert" |
+    jq '.data.groups[] | {grupo: .name, intervalo: .interval, regras: [
+      .rules[] | {name, state, health, alerts: [.alerts[] | {state, activeAt, labels}]}]}'
+}
+```
+
+| Etapa | Ação | Esperado na API e no Grafana |
+| --- | --- | --- |
+| Alvo obrigatório | Execute `compose_obs07 stop rabbitmq`. Quando a regra disparar, execute `compose_obs07 start rabbitmq`. Aguarde a saúde do alvo antes das etapas seguintes. | `AlvoIndisponivel` pendente e disparado depois de 1 min, com `job=rabbitmq` e `instance=rabbitmq:15692`. Volta ao estado normal 30 s depois da primeira avaliação com coleta saudável. |
+| Outbox | Insira o evento do bloco abaixo com uma rota ainda sem fila. Depois do disparo, ligue a rota à fila descartável para o publicador drenar o evento. | `OutboxAntiga` pendente quando a idade passar de 300 s e disparado depois de 2 min. A idade volta a 0 e o disparo permanece por 30 s. |
+| DLQ | Publique e retire a mensagem do bloco abaixo. | `MensagemEmDlq` pendente e disparado depois de 1 min só para `notificacoes.interna.dlq` no vhost `/`. Após esvaziar a fila, permanece disparado por 30 s. |
+| MS obrigatório | Aplique o overlay com o MS ausente, conforme o bloco abaixo. Quando o alerta disparar, suba o serviço com `--profile ms`. | Aparece a quarta regra, `MsNotificacoesIndisponivel`, pendente e disparada depois de 1 min. O primeiro scrape saudável inicia os 30 s para voltar ao estado normal. |
+
+A janela de recuperação começa na primeira avaliação que observa o fim da condição. Inclua na espera a coleta e a avaliação, ambas a cada 15 s. Se sumir a série de outbox ou DLQ, confira `up` e **Targets** antes de concluir que a fila esvaziou.
+
+**Dados de teste.** Os comandos abaixo operam apenas na cópia. Execute cada ação de recuperação depois de observar o disparo correspondente.
+
+```bash
+psql_obs07() {
+  compose_obs07 exec -T postgres sh -ec \
+    'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d app_principal'
+}
+rabbit_obs07() {
+  local arquivo=.envs/.env.dev usuario senha
+  usuario=$(sed -n 's/^RABBITMQ_USER=//p' "$arquivo")
+  senha=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$arquivo")
+  curl -fsS -u "$usuario:$senha" -H 'Content-Type: application/json' "$@"
+}
+
+# Outbox: evento de seis minutos com uma rota ainda sem fila.
+psql_obs07 <<'SQL'
+INSERT INTO outbox_eventos (id, evento_id, tipo, exchange, routing_key, payload, criado_em)
+VALUES (gen_random_uuid(), gen_random_uuid(), 'TESTE_OBS07', 'notificacoes',
+        'obs07.outbox', '{}', now() - interval '6 minutes');
+SQL
+# Depois de disparar: criar a fila e ligar a rota. O publicador pode drenar o evento.
+rabbit_obs07 -X PUT -d '{"durable":false}' "$base_rabbit_obs07/api/queues/%2F/obs07.outbox"
+rabbit_obs07 -X POST -d '{"routing_key":"obs07.outbox"}' \
+  "$base_rabbit_obs07/api/bindings/%2F/e/notificacoes/q/obs07.outbox"
+psql_obs07 <<< "SELECT publicado_em FROM outbox_eventos WHERE tipo = 'TESTE_OBS07';"
+
+# DLQ: publicar pela DLX existente.
+rabbit_obs07 -X POST -d '{"properties":{},"routing_key":"interna","payload":"obs07-dlq","payload_encoding":"string"}' \
+  "$base_rabbit_obs07/api/exchanges/%2F/notificacoes.dlx/publish"
+# Depois de disparar: retirar a mensagem da fila descartável.
+rabbit_obs07 -X POST -d '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto"}' \
+  "$base_rabbit_obs07/api/queues/%2F/notificacoes.interna.dlq/get"
+
+# MS obrigatório: recriar os dois serviços com os mesmos volumes da cópia.
+compose_alertas_ms up -d --no-deps --force-recreate --wait prometheus grafana
+base_prom_obs07="http://$(compose_alertas_ms port prometheus 9090)"
+base_grafana_obs07="http://$(compose_alertas_ms port grafana 3000)"
+rules_obs07
+# Depois de disparar com o MS ausente:
+compose_alertas_ms --profile ms up -d --wait --wait-timeout 300 ms-notificacoes
+```
+
+Ao terminar, execute `compose_alertas_ms --profile ms down -v --rmi local` na cópia para remover os recursos do projeto descartável. Volte à origem com `cd "$origem_obs07"`.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 
