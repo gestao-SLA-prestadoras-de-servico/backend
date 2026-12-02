@@ -1,0 +1,13 @@
+groups:
+  - name: flowsla-ms-notificacoes
+    interval: 15s
+    rules:
+      - alert: MsNotificacoesIndisponivel
+        expr: absent(up{job="ms-notificacoes"} == 1)
+        for: 1m
+        keep_firing_for: 30s
+        labels:
+          job: ms-notificacoes
+        annotations:
+          summary: Nenhuma réplica saudável do ms-notificacoes
+          description: Confira a descoberta DNS e a saúde das réplicas no Prometheus.

@@ -1,0 +1,27 @@
+groups:
+  - name: flowsla-operacionais
+    interval: 15s
+    rules:
+      - alert: AlvoIndisponivel
+        expr: up{job=~"backend|rabbitmq"} == 0
+        for: 1m
+        keep_firing_for: 30s
+        annotations:
+          summary: 'Falha na coleta de {{ $labels.job }} ({{ $labels.instance }})'
+          description: Consulte o erro da última coleta na página Targets do Prometheus.
+
+      - alert: OutboxAntiga
+        expr: outbox_pendente_mais_antigo_idade_seconds{job="backend"} > 300
+        for: 2m
+        keep_firing_for: 30s
+        annotations:
+          summary: 'Evento pendente há mais de 5 min na outbox ({{ $labels.instance }})'
+          description: Confira a saúde da coleta do backend e o publicador da outbox.
+
+      - alert: MensagemEmDlq
+        expr: rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue=~".+[.]dlq"} >= 1
+        for: 1m
+        keep_firing_for: 30s
+        annotations:
+          summary: 'Mensagem em {{ $labels.queue }} no vhost {{ $labels.vhost }}'
+          description: Confira a saúde da coleta e examine a fila no RabbitMQ Management.

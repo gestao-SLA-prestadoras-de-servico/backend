@@ -1,0 +1,148 @@
+rule_files:
+  - rules/operacionais.yml
+  - rules/ms-notificacoes.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: Queda e recuperação por instância obrigatória
+    interval: 15s
+    input_series:
+      - series: 'up{job="backend",instance="backend-app:8080"}'
+        values: '1 0x4 1x3'
+      - series: 'up{job="backend",instance="backend-reserva:8080"}'
+        values: '1x8'
+      - series: 'up{job="rabbitmq",instance="rabbitmq:15692"}'
+        values: '1 0x7'
+    promql_expr_test:
+      - expr: &alvos 'ALERTS{alertname="AlvoIndisponivel"}'
+        eval_time: 1m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="backend",instance="backend-app:8080"}', value: 1}
+          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="rabbitmq",instance="rabbitmq:15692"}', value: 1}
+      - expr: *alvos
+        eval_time: 1m15s
+        exp_samples:
+          - &backend_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="backend",instance="backend-app:8080"}', value: 1}
+          - &rabbit_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="rabbitmq",instance="rabbitmq:15692"}', value: 1}
+      - expr: *alvos
+        eval_time: 1m45s
+        exp_samples: [*backend_disparado, *rabbit_disparado]
+      - expr: *alvos
+        eval_time: 2m
+        exp_samples: [*rabbit_disparado]
+
+  - name: Limite estrito da outbox, recuperação e série ausente
+    interval: 15s
+    input_series:
+      - series: 'outbox_pendente_mais_antigo_idade_seconds{job="backend",instance="backend-app:8080"}'
+        values: '300 301+15x8 300 0x3'
+      - series: 'outbox_pendente_mais_antigo_idade_seconds{job="backend",instance="backend-reserva:8080"}'
+        values: '301 stale'
+    promql_expr_test:
+      - expr: &outbox 'ALERTS{alertname="OutboxAntiga"}'
+        eval_time: 15s
+        exp_samples:
+          - &outbox_pendente {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="pending",job="backend",instance="backend-app:8080"}', value: 1}
+      - expr: *outbox
+        eval_time: 2m
+        exp_samples: [*outbox_pendente]
+      - expr: *outbox
+        eval_time: 2m15s
+        exp_samples:
+          - &outbox_disparada {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="firing",job="backend",instance="backend-app:8080"}', value: 1}
+      - expr: *outbox
+        eval_time: 2m45s
+        exp_samples: [*outbox_disparada]
+      - expr: *outbox
+        eval_time: 3m
+        exp_samples: []
+
+  - name: DLQs disparam e se recuperam de forma independente no vhost padrão
+    interval: 15s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}'
+        values: '0 1x4 0x5'
+      - series: 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq"}'
+        values: '0x1 1x4 0x4'
+      - series: 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue="notificacoes.email"}'
+        values: '1x10'
+      - series: 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="outro",queue="notificacoes.email.dlq"}'
+        values: '1x10'
+      - series: 'rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue="evidencias.processamento.dlq"}'
+        values: '1 stale'
+    promql_expr_test:
+      - expr: &dlqs 'ALERTS{alertname="MensagemEmDlq"}'
+        eval_time: 1m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}', value: 1}
+          - &interna_pendente {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq"}', value: 1}
+      - expr: *dlqs
+        eval_time: 1m15s
+        exp_samples:
+          - &email_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}', value: 1}
+          - *interna_pendente
+      - expr: *dlqs
+        eval_time: 1m30s
+        exp_samples:
+          - *email_disparada
+          - &interna_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq"}', value: 1}
+      - expr: *dlqs
+        eval_time: 1m45s
+        exp_samples: [*email_disparada, *interna_disparada]
+      - expr: *dlqs
+        eval_time: 2m
+        exp_samples: [*interna_disparada]
+      - expr: *dlqs
+        eval_time: 2m15s
+        exp_samples: []
+
+  - name: MS ausente dispara e recupera com uma réplica saudável
+    interval: 15s
+    input_series:
+      - series: 'up{job="ms-notificacoes",instance="antiga:8081"}'
+        values: '_ _ _ _ 0x6'
+      - series: 'up{job="ms-notificacoes",instance="nova:8081"}'
+        values: '_ _ _ _ _ 1x5'
+    promql_expr_test:
+      - expr: &ms 'ALERTS{alertname="MsNotificacoesIndisponivel"}'
+        eval_time: 45s
+        exp_samples:
+          - &ms_pendente {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="pending",job="ms-notificacoes"}', value: 1}
+      - expr: *ms
+        eval_time: 1m
+        exp_samples:
+          - &ms_disparado {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="firing",job="ms-notificacoes"}', value: 1}
+      - expr: *ms
+        eval_time: 1m30s
+        exp_samples: [*ms_disparado]
+      - expr: *ms
+        eval_time: 1m45s
+        exp_samples: []
+      - expr: *ms
+        eval_time: 2m30s
+        exp_samples: []
+
+  - name: MS dispara quando todas as réplicas descobertas falham
+    interval: 15s
+    input_series:
+      - series: 'up{job="ms-notificacoes",instance="a:8081"}'
+        values: '1 0x4 1x3'
+      - series: 'up{job="ms-notificacoes",instance="b:8081"}'
+        values: '0x8'
+    promql_expr_test:
+      - expr: *ms
+        eval_time: 0s
+        exp_samples: []
+      - expr: *ms
+        eval_time: 1m
+        exp_samples: [*ms_pendente]
+      - expr: *ms
+        eval_time: 1m15s
+        exp_samples: [*ms_disparado]
+      - expr: *ms
+        eval_time: 1m45s
+        exp_samples: [*ms_disparado]
+      - expr: *ms
+        eval_time: 2m
+        exp_samples: []

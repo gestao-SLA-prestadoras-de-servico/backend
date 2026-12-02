@@ -1,0 +1,4 @@
+services:
+  prometheus:
+    volumes:
+      - ./prometheus/rules/ms-notificacoes.yml:/etc/prometheus/rules/ms-notificacoes.yml:ro,z

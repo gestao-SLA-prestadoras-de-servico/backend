@@ -7,3 +7,6 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     editable: false
+    jsonData:
+      manageAlerts: true
+      prometheusType: Prometheus
