@@ -10,6 +10,6 @@ class RelatorioRegrasAcesso {
 
     @Bean
     RegrasAcesso regrasRelatorio() {
-        return rotas -> rotas.requestMatchers("/api/relatorios/**").hasRole("GESTOR");
+        return rotas -> rotas.requestMatchers("/api/relatorios/**", "/api/painel").hasRole("GESTOR");
     }
 }

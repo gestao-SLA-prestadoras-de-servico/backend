@@ -46,10 +46,10 @@ class RelatorioSlaExportador {
                 "\uFEFFSeção;Cliente;Cliente UUID;Técnico;Técnico UUID;Relógio;Cumpridos;Violados;Percentual\r\n");
         relatorio.geral().forEach(l -> linhaCsv(csv, "geral", "", "", "", "", l));
         relatorio.porCliente().forEach(g -> g.relogios().forEach(l ->
-                linhaCsv(csv, "cliente", nome(dados.razoesSociais(), g.clienteId()), g.clienteId().toString(), "", "", l)));
+                linhaCsv(csv, "cliente", g.razaoSocial(), g.clienteId().toString(), "", "", l)));
         relatorio.porTecnico().forEach(g -> g.relogios().forEach(l ->
-                linhaCsv(csv, "tecnico", "", "", nome(dados.nomesTecnicos(), g.tecnicoSub()),
-                        g.tecnicoSub().toString(), l)));
+                linhaCsv(csv, "tecnico", "", "", g.nome(),
+                        g.tecnicoSub() == null ? "" : g.tecnicoSub().toString(), l)));
         return csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
@@ -84,7 +84,8 @@ class RelatorioSlaExportador {
             Paragraph tituloRelatorio = new Paragraph("Relatório de cumprimento de SLA", titulo);
             tituloRelatorio.setSpacingAfter(10);
             documento.add(tituloRelatorio);
-            documento.add(new Paragraph("Período: " + DATA_HORA.format(inicio.atZone(clock.getZone())) + " até "
+            documento.add(new Paragraph("Chamados encerrados no período: "
+                    + DATA_HORA.format(inicio.atZone(clock.getZone())) + " até "
                     + DATA_HORA.format(fim.atZone(clock.getZone())), texto));
             documento.add(new Paragraph("Cliente: " + valorFiltro(dados.razoesSociais(), dados.clienteFiltro()), texto));
             documento.add(new Paragraph("Técnico: " + valorFiltro(dados.nomesTecnicos(), dados.tecnicoFiltro()), texto));
@@ -94,9 +95,9 @@ class RelatorioSlaExportador {
             adicionarSecao(documento, "Resultado geral", secao);
             adicionarTabelaGeral(documento, relatorio.geral(), texto, cabecalho);
             adicionarSecao(documento, "Por cliente", secao);
-            adicionarTabelaGrupos(documento, relatorio.porCliente(), dados.razoesSociais(), texto, cabecalho);
+            adicionarTabelaGrupos(documento, relatorio.porCliente(), texto, cabecalho);
             adicionarSecao(documento, "Por técnico", secao);
-            adicionarTabelaTecnicos(documento, relatorio.porTecnico(), dados.nomesTecnicos(), texto, cabecalho);
+            adicionarTabelaTecnicos(documento, relatorio.porTecnico(), texto, cabecalho);
             documento.close();
             return saida.toByteArray();
         } catch (DocumentException | IOException e) {
@@ -123,14 +124,13 @@ class RelatorioSlaExportador {
         documento.add(tabela);
     }
 
-    private void adicionarTabelaGrupos(Document documento, List<GrupoCliente> grupos, java.util.Map<UUID, String> nomes,
-            Font texto, Font cabecalho)
+    private void adicionarTabelaGrupos(Document documento, List<GrupoCliente> grupos, Font texto, Font cabecalho)
             throws DocumentException {
         PdfPTable tabela = tabela(new float[] { 3.1f, 1.5f, 1.5f, 1.5f, 1.7f });
         cabecalhos(tabela, cabecalho, "Cliente (nome e UUID)", "Relógio", "Cumpridos", "Violados", "Percentual");
         for (GrupoCliente grupo : grupos) {
             for (RelogioMetricas linha : grupo.relogios()) {
-                celula(tabela, identificacao(nomes, grupo.clienteId()), texto);
+                celula(tabela, identificacao(grupo.razaoSocial(), grupo.clienteId()), texto);
                 celula(tabela, linha.tipo(), texto);
                 metricas(tabela, linha.metricas(), texto);
             }
@@ -139,14 +139,13 @@ class RelatorioSlaExportador {
         documento.add(tabela);
     }
 
-    private void adicionarTabelaTecnicos(Document documento, List<GrupoTecnico> grupos, java.util.Map<UUID, String> nomes,
-            Font texto, Font cabecalho)
+    private void adicionarTabelaTecnicos(Document documento, List<GrupoTecnico> grupos, Font texto, Font cabecalho)
             throws DocumentException {
         PdfPTable tabela = tabela(new float[] { 3.1f, 1.5f, 1.5f, 1.5f, 1.7f });
         cabecalhos(tabela, cabecalho, "Técnico (nome e UUID)", "Relógio", "Cumpridos", "Violados", "Percentual");
         for (GrupoTecnico grupo : grupos) {
             for (RelogioMetricas linha : grupo.relogios()) {
-                celula(tabela, identificacao(nomes, grupo.tecnicoSub()), texto);
+                celula(tabela, identificacao(grupo.nome(), grupo.tecnicoSub()), texto);
                 celula(tabela, linha.tipo(), texto);
                 metricas(tabela, linha.metricas(), texto);
             }
@@ -185,16 +184,14 @@ class RelatorioSlaExportador {
         tabela.addCell(celula);
     }
 
-    private String identificacao(java.util.Map<UUID, String> nomes, UUID id) {
-        return nome(nomes, id) + "\nUUID: " + id;
-    }
-
-    private String nome(java.util.Map<UUID, String> nomes, UUID id) {
-        return nomes.getOrDefault(id, "Nome não localizado");
+    /** Sem UUID (técnico ausente), mostra só o nome, sem a linha "UUID: null". */
+    private String identificacao(String nome, UUID id) {
+        return id == null ? nome : nome + "\nUUID: " + id;
     }
 
     private String valorFiltro(java.util.Map<UUID, String> nomes, UUID id) {
-        return id == null ? "Todos" : identificacao(nomes, id);
+        return id == null ? "Todos"
+                : identificacao(nomes.getOrDefault(id, RelatorioSlaService.NOME_NAO_LOCALIZADO), id);
     }
 
     static String nomeArquivo(String extensao, Instant inicio, Instant fim, ZoneId fuso) {

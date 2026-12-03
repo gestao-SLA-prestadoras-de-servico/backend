@@ -23,9 +23,9 @@ public final class RelatorioSlaTestHelper {
         var resposta = service.gerar(inicio, fim, clienteId, tecnicoSub);
         return new Resposta(
                 resposta.geral().stream().map(RelatorioSlaTestHelper::relogio).toList(),
-                resposta.porCliente().stream().map(grupo -> new GrupoCliente(grupo.clienteId(),
+                resposta.porCliente().stream().map(grupo -> new GrupoCliente(grupo.clienteId(), grupo.razaoSocial(),
                         grupo.relogios().stream().map(RelatorioSlaTestHelper::relogio).toList())).toList(),
-                resposta.porTecnico().stream().map(grupo -> new GrupoTecnico(grupo.tecnicoSub(),
+                resposta.porTecnico().stream().map(grupo -> new GrupoTecnico(grupo.tecnicoSub(), grupo.nome(),
                         grupo.relogios().stream().map(RelatorioSlaTestHelper::relogio).toList())).toList(),
                 resposta.mensagemSemResultados());
     }
@@ -42,10 +42,10 @@ public final class RelatorioSlaTestHelper {
     public record RelogioMetricas(String tipo, Metricas metricas) {
     }
 
-    public record GrupoCliente(UUID clienteId, List<RelogioMetricas> relogios) {
+    public record GrupoCliente(UUID clienteId, String razaoSocial, List<RelogioMetricas> relogios) {
     }
 
-    public record GrupoTecnico(UUID tecnicoSub, List<RelogioMetricas> relogios) {
+    public record GrupoTecnico(UUID tecnicoSub, String nome, List<RelogioMetricas> relogios) {
     }
 
     public record Metricas(long cumpridos, long violados, BigDecimal percentual) {

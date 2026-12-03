@@ -43,6 +43,7 @@ class AcessoPorRotaTest {
             new Rota(HttpMethod.POST, "/api/usuarios/" + ID + "/inativacao"),
             new Rota(HttpMethod.GET, "/api/usuarios/" + ID + "/chamados-a-transferir"),
             new Rota(HttpMethod.GET, "/api/tecnicos"),
+            new Rota(HttpMethod.GET, "/api/painel"),
             new Rota(HttpMethod.GET, "/api/relatorios/sla?inicio=2026-11-01T00:00:00Z&fim=2026-11-30T23:59:59Z"),
             new Rota(HttpMethod.GET, "/api/relatorios/sla.csv?inicio=2026-11-01T00:00:00Z&fim=2026-11-30T23:59:59Z"),
             new Rota(HttpMethod.GET, "/api/relatorios/sla.pdf?inicio=2026-11-01T00:00:00Z&fim=2026-11-30T23:59:59Z"),
@@ -93,6 +94,14 @@ class AcessoPorRotaTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("VALIDACAO"));
+    }
+
+    // O painel é só do gestor: 200 para ele, 401 sem token (TECNICO e CLIENTE recebem 403 em SO_GESTOR).
+    @Test
+    void shouldServePanelToManagerAndRequireAuthentication() throws Exception {
+        mvc.perform(get("/api/painel").header(HttpHeaders.AUTHORIZATION, token(SUB_GESTOR, "GESTOR")))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/painel")).andExpect(status().isUnauthorized());
     }
 
     // As consultas de chamado aceitam os três perfis; quem não tem nenhum deles recebe 403.

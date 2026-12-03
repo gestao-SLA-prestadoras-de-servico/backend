@@ -28,10 +28,11 @@ O gestor precisa acompanhar o cumprimento dos SLAs por período, cliente e técn
 | Tema | Decisão | Motivo |
 | --- | --- | --- |
 | Data do filtro | `congelada_em`, início e fim inclusivos | Corresponde à fotografia persistida e evita recalcular histórico. |
-| Filtro de técnico | Aplica-se às agregações geral e por cliente também | Mantém os filtros coerentes em todo o relatório; resposta continua fora da quebra por técnico. |
+| Filtro de técnico | Aplica-se às agregações geral e por cliente também | Mantém os filtros coerentes em todo o relatório; resposta continua fora da quebra por técnico. Ajuste posterior: com `tecnicoSub` preenchido, o bloco `geral` também exclui `RESPOSTA` (obrigação do gestor), em JSON, CSV e PDF. Sem filtro de técnico, nada muda. |
+| Apuração sem técnico | `tecnico_sub` nulo forma um grupo próprio em `porTecnico`, com `tecnicoSub: null` e `nome: "Sem técnico"` | Ajuste posterior: o CSV usa "Sem técnico" e UUID vazio; o PDF mostra "Sem técnico" sem a linha "UUID: null". |
 | Percentual | Duas casas decimais; denominador zero retorna 0 | Fórmula: cumpridos / (cumpridos + violados) × 100. |
 | Nenhum resultado | HTTP 200, coleções vazias e mensagem neutra | Comunica ausência de dados sem tratar como falha. |
-| Identificação | Resposta expõe IDs, sem resolver nomes | O frontend já consegue correlacionar os identificadores. |
+| Identificação | Resposta expõe IDs e nomes (`razaoSocial` em `porCliente`, `nome` em `porTecnico`) | Ajuste posterior: a tela não precisa mais correlacionar UUIDs. Nome não encontrado: "Nome não localizado". Os nomes vêm das portas `RazaoSocialClienteConsulta` e `NomeTecnicoConsulta`, resolvidas uma vez no `RelatorioSlaService`; CSV e PDF reaproveitam o mesmo resultado. |
 | Identificador do técnico | `tecnicoSub`, não `tecnicoId` | O valor é o `usuario.sub` copiado para `apuracao_sla.tecnico_sub`, como no filtro de chamados. |
 | Acesso do teste ao service | Helper público em `relatorio.internal` (`RelatorioSlaTestHelper`) | O service fica package-private e o CI só roda testes em `integration/` e `unit/`. |
 | Datas no SQL | `OffsetDateTime` em UTC | O driver PostgreSQL não infere tipo para `Instant`. |

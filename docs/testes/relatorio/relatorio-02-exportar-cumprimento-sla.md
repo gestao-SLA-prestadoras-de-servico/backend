@@ -19,3 +19,13 @@ Data: 2026-11-22 · Branch: `feat/relatorio`
 - `Surefire is going to kill self fork JVM` foi emitido após os 539 testes passarem e o processo sair com `BUILD SUCCESS`; não alterou o resultado.
 - Testes com token real e a apresentação visual no ambiente dev não foram verificados manualmente.
 - A revisão seguinte da apresentação passou a incluir razão social/nome e UUID; a validação automatizada desta alteração fica registrada em nova execução abaixo.
+
+## Nome do arquivo no navegador (CORS)
+
+O front (`localhost:4200`) e a API (`localhost:8080`) são origens diferentes. Sem `Access-Control-Expose-Headers: Content-Disposition`, o navegador não lê o cabeçalho e o front salva `relatorio-sla.csv`/`.pdf`, sem o período. O `SegurancaConfig` passou a expor o `Content-Disposition`.
+
+| Verificação | Como | Resultado | Status |
+| --- | --- | --- | --- |
+| Teste pega o erro | `shouldExportCsvWithExcelEncodingAndSameFilteredNumbersAsScreen` com `Origin`, rodado sem a linha do `setExposedHeaders` | Falha em `Access-Control-Expose-Headers`; com a linha, passa | ✅ |
+| Ambiente dev, gestor, Playwright (Chrome) | Relatórios → novembro de 2026 → Exportar CSV/PDF, com e sem filtro de técnico | Arquivos `relatorio-sla_2026-11-01_a_2026-11-30.csv/.pdf`; tela, JSON, CSV e PDF com os mesmos números; CSV com BOM UTF-8, `;` e vírgula decimal; com filtro de técnico, sem RESPOSTA no geral | ✅ |
+| Abertura no Excel pt-BR | Não executada (sem Excel no ambiente); conferidos apenas os bytes do arquivo | — | ⏳ |

@@ -1471,6 +1471,35 @@
         "tags" : [ "Cadastro" ]
       }
     },
+    "/api/painel" : {
+      "get" : {
+        "description" : "Somente GESTOR. Chamados não finalizados por estado, violações de SLA em andamento, carga por técnico ativo e cumprimento de SLA dos últimos 30 dias.",
+        "operationId" : "painel",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PainelResposta"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Consultar painel do gestor",
+        "tags" : [ "Painel" ]
+      }
+    },
     "/api/politicas" : {
       "get" : {
         "description" : "Somente GESTOR. Paginado, com a versão atual de cada uma.",
@@ -2499,6 +2528,22 @@
         },
         "required" : [ "motivo" ]
       },
+      "CargaTecnico" : {
+        "type" : "object",
+        "properties" : {
+          "chamadosNaoFinalizados" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
       "ChamadoCliente" : {
         "type" : "object",
         "properties" : {
@@ -2805,6 +2850,19 @@
           }
         }
       },
+      "ContagemEstado" : {
+        "type" : "object",
+        "properties" : {
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          },
+          "quantidade" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "ContratoResponse" : {
         "type" : "object",
         "properties" : {
@@ -2830,6 +2888,25 @@
           "politicaId" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }
+      },
+      "Cumprimento30Dias" : {
+        "type" : "object",
+        "properties" : {
+          "fim" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "inicio" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioMetricas"
+            }
           }
         }
       },
@@ -3061,6 +3138,9 @@
             "type" : "string",
             "format" : "uuid"
           },
+          "razaoSocial" : {
+            "type" : "string"
+          },
           "relogios" : {
             "type" : "array",
             "items" : {
@@ -3072,6 +3152,9 @@
       "GrupoTecnico" : {
         "type" : "object",
         "properties" : {
+          "nome" : {
+            "type" : "string"
+          },
           "relogios" : {
             "type" : "array",
             "items" : {
@@ -3325,6 +3408,37 @@
           }
         },
         "required" : [ "content", "page" ]
+      },
+      "PainelResposta" : {
+        "type" : "object",
+        "properties" : {
+          "aguardandoTriagem" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "cargaPorTecnico" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CargaTecnico"
+            }
+          },
+          "cumprimento30Dias" : {
+            "$ref" : "#/components/schemas/Cumprimento30Dias"
+          },
+          "geradoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "porEstado" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ContagemEstado"
+            }
+          },
+          "violacoes" : {
+            "$ref" : "#/components/schemas/Violacoes"
+          }
+        }
       },
       "PoliticaResponse" : {
         "type" : "object",
@@ -3705,6 +3819,33 @@
           }
         },
         "required" : [ "politicaId" ]
+      },
+      "ViolacaoRelogio" : {
+        "type" : "object",
+        "properties" : {
+          "quantidade" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tipo" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Violacoes" : {
+        "type" : "object",
+        "properties" : {
+          "chamados" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "porRelogio" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ViolacaoRelogio"
+            }
+          }
+        }
       }
     },
     "securitySchemes" : {

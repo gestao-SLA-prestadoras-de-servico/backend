@@ -1,8 +1,9 @@
 package com.gestaosla.backend.relatorio.internal;
 
 import java.time.Instant;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -26,13 +27,18 @@ class RelatorioSlaExportacaoService {
 
     RelatorioSlaDadosExportacao gerar(Instant inicio, Instant fim, UUID clienteId, UUID tecnicoSub) {
         var dados = relatorio.gerar(inicio, fim, clienteId, tecnicoSub);
-        Set<UUID> clienteIds = new LinkedHashSet<>();
-        Set<UUID> subsTecnicos = new LinkedHashSet<>();
-        dados.porCliente().forEach(g -> clienteIds.add(g.clienteId()));
-        dados.porTecnico().forEach(g -> subsTecnicos.add(g.tecnicoSub()));
-        if (clienteId != null) clienteIds.add(clienteId);
-        if (tecnicoSub != null) subsTecnicos.add(tecnicoSub);
-        return new RelatorioSlaDadosExportacao(dados, clientes.razoesSociais(clienteIds),
-                tecnicos.nomesTecnicos(subsTecnicos), clienteId, tecnicoSub);
+        // Os nomes dos grupos já vêm do relatório; só o filtro que não aparece em nenhum grupo precisa de consulta.
+        Map<UUID, String> razoesSociais = new HashMap<>();
+        dados.porCliente().forEach(g -> razoesSociais.put(g.clienteId(), g.razaoSocial()));
+        Map<UUID, String> nomesTecnicos = new HashMap<>();
+        dados.porTecnico().stream().filter(g -> g.tecnicoSub() != null)
+                .forEach(g -> nomesTecnicos.put(g.tecnicoSub(), g.nome()));
+        if (clienteId != null && !razoesSociais.containsKey(clienteId)) {
+            razoesSociais.putAll(clientes.razoesSociais(List.of(clienteId)));
+        }
+        if (tecnicoSub != null && !nomesTecnicos.containsKey(tecnicoSub)) {
+            nomesTecnicos.putAll(tecnicos.nomesTecnicos(List.of(tecnicoSub)));
+        }
+        return new RelatorioSlaDadosExportacao(dados, razoesSociais, nomesTecnicos, clienteId, tecnicoSub);
     }
 }
