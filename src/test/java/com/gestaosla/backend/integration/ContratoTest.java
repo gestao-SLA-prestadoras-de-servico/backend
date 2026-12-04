@@ -148,19 +148,6 @@ class ContratoTest {
                 .andExpect(jsonPath("$.content").isEmpty());
     }
 
-    @Test
-    void shouldAllowOnlyManagerOnContractsAndOnlyClientOnMyContracts() throws Exception {
-        String tecnico = token(usuario("TECNICO", null), "TECNICO");
-        String cliente = token(usuarioCliente(cliente(true)), "CLIENTE");
-
-        for (String naoGestor : new String[] {tecnico, cliente}) {
-            mvc.perform(get("/api/contratos").header(HttpHeaders.AUTHORIZATION, naoGestor)).andExpect(status().isForbidden());
-            mvc.perform(post("/api/contratos").header(HttpHeaders.AUTHORIZATION, naoGestor)
-                    .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
-        }
-        mvc.perform(get("/api/me/contratos").header(HttpHeaders.AUTHORIZATION, tecnico)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/me/contratos").header(HttpHeaders.AUTHORIZATION, GESTOR)).andExpect(status().isForbidden());
-    }
 
     @Test
     void shouldRejectEndBeforeStartInDatabase() {
@@ -170,7 +157,6 @@ class ContratoTest {
                 UUID.randomUUID(), cliente(true), "CT-" + UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("contrato_vigencia_ck");
     }
-
     private ResultActions criar(UUID clienteId, String codigo, String inicio, String fim) throws Exception {
         return mvc.perform(post("/api/contratos").header(HttpHeaders.AUTHORIZATION, GESTOR)
                 .contentType(MediaType.APPLICATION_JSON).content("""

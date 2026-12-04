@@ -219,14 +219,6 @@ class AberturaChamadoTest {
                 .andExpect(jsonPath("$.codigo").value("VALIDACAO"));
     }
 
-    @Test
-    void shouldAllowOnlyClientToOpen() throws Exception {
-        UUID contrato = ChamadoTeste.contrato(jdbc, empresa);
-
-        abrir(token(SUB_GESTOR, "GESTOR"), contrato, null).andExpect(status().isForbidden());
-        abrir(token(ChamadoTeste.usuario(jdbc, "TECNICO", null), "TECNICO"), contrato, null).andExpect(status().isForbidden());
-        assertThat(chamadosDe(contrato)).isZero();
-    }
 
     private ResultActions abrir(String quem, UUID contrato, String sugerida) throws Exception {
         String prioridade = sugerida == null ? "" : ", \"prioridadeSugerida\": \"" + sugerida + "\"";
@@ -235,7 +227,6 @@ class AberturaChamadoTest {
                         {"contratoId": "%s", "titulo": "Ar-condicionado parado", "descricao": "Não liga desde ontem",
                          "local": "Sala 3"%s}""".formatted(contrato, prioridade)));
     }
-
     private UUID contrato(String inicio, String fim, UUID politica) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

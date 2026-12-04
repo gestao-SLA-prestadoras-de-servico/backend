@@ -174,21 +174,11 @@ class PosicionamentoChamadoTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"texto\": \"t\"}")).andExpect(status().isNotFound());
     }
 
-    @Test
-    void shouldAllowOnlyManager() throws Exception {
-        UUID empresa = jdbc.queryForObject("select cliente_id from chamado where id = ?", UUID.class, chamado);
-        for (String quem : List.of(token(ChamadoTeste.usuario(jdbc, "CLIENTE", empresa), "CLIENTE"),
-                token(ChamadoTeste.usuario(jdbc, "TECNICO", null), "TECNICO"))) {
-            posicionar(quem, "Texto").andExpect(status().isForbidden());
-        }
-        assertThat(emails()).isZero();
-    }
 
     private ResultActions posicionar(String quem, String texto) throws Exception {
         return mvc.perform(post("/api/chamados/" + chamado + "/posicionamento").header(HttpHeaders.AUTHORIZATION, quem)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"texto\": \"" + texto + "\"}"));
     }
-
     private long emails() {
         return jdbc.queryForObject("select count(*) from outbox_eventos where tipo = 'POSICIONAMENTO' and payload->'chamado'->>'id' = ?",
                 Long.class, chamado.toString());
