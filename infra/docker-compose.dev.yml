@@ -26,8 +26,8 @@ services:
   keycloak:
     command: start-dev --import-realm
     environment:
-      # O navegador emite o token por localhost:8081 (iss); o backend busca as chaves por keycloak:8080.
-      KC_HOSTNAME: http://localhost:8081
+      # O emissor usa a URL pública; os serviços acessam o Keycloak por keycloak:8080.
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME_URL:-http://localhost:8081}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     ports:
       - "8081:8080"
@@ -35,6 +35,18 @@ services:
   mailpit:
     ports:
       - "8025:8025" # interface web
+
+  prometheus:
+    volumes:
+      - prometheus-dev:/prometheus
+
+  grafana:
+    volumes:
+      - grafana-dev:/var/lib/grafana
+
+  alertmanager:
+    volumes:
+      - alertmanager-dev:/alertmanager
 
   # Repositório irmão ../../ms-notifications. Host 8082, porque a 8081 do host é do Keycloak.
   ms-notificacoes:
@@ -71,3 +83,6 @@ volumes:
   pgdata-dev:
   rabbitmq-dev:
   minio-dev:
+  prometheus-dev:
+  grafana-dev:
+  alertmanager-dev:

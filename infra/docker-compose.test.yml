@@ -11,3 +11,22 @@ services:
 
   keycloak:
     command: start-dev --import-realm
+    environment:
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME_URL:-http://keycloak:8080}
+
+  prometheus:
+    volumes:
+      - prometheus-test:/prometheus
+
+  grafana:
+    volumes:
+      - grafana-test:/var/lib/grafana
+
+  alertmanager:
+    volumes:
+      - alertmanager-test:/alertmanager
+
+volumes:
+  prometheus-test:
+  grafana-test:
+  alertmanager-test:

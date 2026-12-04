@@ -17,7 +17,27 @@ services:
     volumes:
       - minio-prod:/data
 
+  keycloak:
+    environment:
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME_URL:?Defina KEYCLOAK_HOSTNAME_URL no arquivo de ambiente}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+
+  prometheus:
+    volumes:
+      - prometheus-prod:/prometheus
+
+  grafana:
+    volumes:
+      - grafana-prod:/var/lib/grafana
+
+  alertmanager:
+    volumes:
+      - alertmanager-prod:/alertmanager
+
 volumes:
   pgdata-prod:
   rabbitmq-prod:
   minio-prod:
+  prometheus-prod:
+  grafana-prod:
+  alertmanager-prod:
