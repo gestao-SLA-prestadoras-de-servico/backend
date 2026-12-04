@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.fail;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -25,13 +24,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.github.victools.jsonschema.generator.CustomDefinition;
-import com.github.victools.jsonschema.generator.Option;
-import com.github.victools.jsonschema.generator.OptionPreset;
-import com.github.victools.jsonschema.generator.SchemaGenerator;
-import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder;
-import com.github.victools.jsonschema.generator.SchemaVersion;
-import com.github.victools.jsonschema.module.jackson.JacksonSchemaModule;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.gestaosla.backend.outbox.api.DestinatarioEmail;
 import com.gestaosla.backend.outbox.api.DestinatariosInternos;
@@ -52,9 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Contratos das mensagens de notificação (outbox-04). Os JSON Schemas em contratos/notificacoes/ são gerados dos records
- * de {@link EventoNotificacao} e compartilhados com o ms-notificacoes: se o arquivo do repositório estiver diferente do
- * gerado, ele é reescrito e o teste falha, para o diff entrar no PR (como o OpenApiContratoTest).
+ * Verifica os payloads persistidos na outbox contra os contratos compartilhados com o MS.
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -97,24 +87,6 @@ class ContratoNotificacaoTest {
         tecnico = usuario("TECNICO", null);
         gestor = usuario("GESTOR", null);
         usuarioCliente = usuario("CLIENTE", cliente);
-    }
-
-    @Test
-    void shouldMatchVersionedSchemas() throws Exception {
-        List<String> desatualizados = new ArrayList<>();
-        for (Tipo tipo : Tipo.values()) {
-            Path arquivo = arquivo(tipo);
-            String gerado = json.writerWithDefaultPrettyPrinter().writeValueAsString(gerarSchema(tipo)) + "\n";
-            String versionado = Files.exists(arquivo) ? Files.readString(arquivo) : "";
-            if (!gerado.equals(versionado)) {
-                Files.createDirectories(PASTA);
-                Files.writeString(arquivo, gerado);
-                desatualizados.add(arquivo.toString());
-            }
-        }
-        if (!desatualizados.isEmpty()) {
-            fail("Schemas desatualizados foram regenerados: " + desatualizados + ". Confira o diff e commite junto.");
-        }
     }
 
     @ParameterizedTest
@@ -230,41 +202,4 @@ class ContratoNotificacaoTest {
         return VALIDADOR.getSchema(json.readTree(Files.readString(arquivo(tipo))));
     }
 
-    /**
-     * Schema do payload como a outbox o grava: os campos do record, {@code tipo} fixo e o {@code eventoId} acrescentado.
-     * Todos obrigatórios e nenhum campo a mais (additionalProperties false).
-     */
-    private ObjectNode gerarSchema(Tipo tipo) {
-        var config = new SchemaGeneratorConfigBuilder(json, SchemaVersion.DRAFT_2020_12, OptionPreset.PLAIN_JSON)
-                .with(new JacksonSchemaModule())
-                .with(Option.EXTRA_OPEN_API_FORMAT_VALUES, Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT);
-        config.forFields().withRequiredCheck(campo -> true)
-                .withStringMinLengthResolver(campo -> campo.getDeclaredType().getErasedType() == String.class ? 1 : null);
-        config.forTypesInGeneral().withCustomDefinitionProvider((tipoJava, contexto) -> {
-            Class<?> classe = tipoJava.getErasedType();
-            if (classe != DestinatariosInternos.class && classe != DestinatarioEmail.class) {
-                return null;
-            }
-            ObjectNode lista = contexto.getGeneratorConfig().createObjectNode().put("type", "array").put("minItems", 1);
-            ObjectNode item = lista.putObject("items").put("type", "string");
-            if (classe == DestinatariosInternos.class) {
-                item.put("format", "uuid");
-                lista.put("description", "Subs do Keycloak de técnicos e gestores (RN-41)");
-            } else {
-                item.put("format", "email");
-                lista.put("maxItems", 1).put("description", "E-mail de contato do cliente (RN-08, RN-41)");
-            }
-            return new CustomDefinition(lista, CustomDefinition.DefinitionType.INLINE,
-                    CustomDefinition.AttributeInclusion.NO);
-        });
-        ObjectNode schema = new SchemaGenerator(config.build()).generateSchema(tipo.record());
-        schema.put("title", tipo.name());
-        ObjectNode propriedades = (ObjectNode) schema.get("properties");
-        propriedades.putObject("eventoId").put("type", "string").put("format", "uuid")
-                .put("description", "Identificador do evento; os consumidores descartam repetições por ele (RN-55)");
-        propriedades.putObject("tipo").put("const", tipo.name());
-        var obrigatorios = schema.putArray("required");
-        propriedades.propertyNames().forEach(obrigatorios::add);
-        return schema;
-    }
 }

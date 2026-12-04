@@ -80,7 +80,7 @@ Pontos do projeto que costumam ser esquecidos:
 - **Prove que o teste pega o erro.** Teste que nunca falhou não prova nada. Quebre a regra de propósito, veja a falha e registre o resultado em `docs/testes/`.
 - **Código descartável de verificação** (entidade, migração ou teste temporário) fica de preferência numa cópia do projeto, fora do repositório. Se ficar no repositório, apague-o e rode `./mvnw clean`: migração apagada continua em `target/classes` e contamina a execução seguinte.
 - **`target/` pode pertencer ao root** quando o container dev o criou, e aí o `./mvnw` local falha ao gravar. Rode numa cópia do projeto ou peça ao usuário para corrigir o dono da pasta.
-- **`OpenApiContratoTest` reescreve `docs/openapi.json` e falha** quando um endpoint muda. Confira o diff e rode de novo.
+- **`OpenApiContratoTest` compara a saída em `target/contratos-gerados/` com `docs/openapi.json`**. Rode `make regenerar-contratos` para atualizar os arquivos versionados.
 - **Mudança de contrato ou infraestrutura** também se verifica no ambiente dev. Se não verificou, registre como não verificado.
 - **Verificação no dev** é feita numa cópia do projeto, com um projeto compose separado, sem tocar nos volumes `infra_*`:
   1. `chcon -R -t container_file_t infra/rabbitmq`;

@@ -1,12 +1,10 @@
 package com.gestaosla.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -20,12 +18,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.gestaosla.backend.ContratosTeste;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.jayway.jsonpath.JsonPath;
 
 /**
  * O contrato versionado em docs/openapi.json é o que o frontend usa para gerar o cliente HTTP. Este teste o gera a partir
- * do código e falha se o arquivo do repositório estiver diferente: o arquivo é reescrito para o diff entrar no PR.
+ * do código e compara a saída em target com o arquivo versionado.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -48,11 +47,7 @@ class OpenApiContratoTest {
 
     @Test
     void shouldMatchVersionedContract() throws Exception {
-        String versionado = Files.exists(CONTRATO) ? Files.readString(CONTRATO) : "";
-        if (!gerado.equals(versionado)) {
-            Files.writeString(CONTRATO, gerado);
-            fail("docs/openapi.json estava desatualizado e foi regenerado. Confira o diff e commite junto com a mudança.");
-        }
+        ContratosTeste.verificar(CONTRATO, gerado);
     }
 
     @Test
