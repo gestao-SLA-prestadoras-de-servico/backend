@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.gestaosla.backend.TestcontainersConfiguration;
+import com.gestaosla.backend.outbox.internal.MetricasOutboxTestHelper;
 import com.nimbusds.jwt.JWTClaimsSet;
 
 @SpringBootTest
@@ -50,6 +52,9 @@ class PrometheusSegurancaTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private ApplicationContext contexto;
 
     @Test
     void shouldRejectAnonymousScrapeWithProblemDetails() throws Exception {
@@ -67,7 +72,25 @@ class PrometheusSegurancaTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
                 .andExpect(content().string(containsString("outbox_eventos_pendentes")))
                 .andExpect(content().string(containsString("outbox_pendente_mais_antigo_idade_seconds")))
+                .andExpect(content().string(containsString("sla_rotina_violacao_seconds_count")))
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    @Test
+    void shouldExposeNaNOutboxAgeWhenDatabaseQueryFails() throws Exception {
+        // O alerta BackendSemBanco depende deste NaN: a consulta do gauge falha e a coleta continua respondendo.
+        jdbc.execute("alter table outbox_eventos rename to outbox_eventos_indisponivel");
+        try {
+            MetricasOutboxTestHelper.atualizar(contexto);
+            coletar(token(CHAVE, metricas().build()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("outbox_pendente_mais_antigo_idade_seconds NaN")));
+        } finally {
+            jdbc.execute("alter table outbox_eventos_indisponivel rename to outbox_eventos");
+        }
+        MetricasOutboxTestHelper.atualizar(contexto);
+        coletar(token(CHAVE, metricas().build()))
+                .andExpect(content().string(containsString("outbox_pendente_mais_antigo_idade_seconds 0.0")));
     }
 
     @ParameterizedTest

@@ -906,7 +906,7 @@ compose_obs07 up -d --wait --wait-timeout 450 backend-app prometheus grafana
 
 Se o Keycloak ou o Grafana atingirem o limite do healthcheck durante a inicialização, acompanhe `compose_obs07 logs -f keycloak grafana` e retome a subida quando estiverem prontos.
 
-**Conferir os estados.** Resolva os endereços com o bloco abaixo e abra `$base_grafana_obs07/alerting/list` com a conta do Grafana da cópia. Selecione **List** para ver os indicadores **Normal**, **Pending** e **Firing** junto às regras. A API mostra o estado de cada regra, os rótulos das instâncias ativas e quando ficaram pendentes. Atualize a tela após cada mudança. Depois que backend e RabbitMQ tiverem `up=1` e terminar a janela de recuperação de eventuais alertas da subida, confira apenas as três regras padrão inativas.
+**Conferir os estados.** Resolva os endereços com o bloco abaixo e abra `$base_grafana_obs07/alerting/list` com a conta do Grafana da cópia. Selecione **List** para ver os indicadores **Normal**, **Pending** e **Firing** junto às regras. A API mostra o estado de cada regra, os rótulos das instâncias ativas e quando ficaram pendentes. Atualize a tela após cada mudança. Depois que backend e RabbitMQ tiverem `up=1` e terminar a janela de recuperação de eventuais alertas da subida, confira apenas as regras padrão inativas (nove desde a [observabilidade - 09]).
 
 ```bash
 base_prom_obs07="http://$(compose_obs07 port prometheus 9090)"
@@ -1060,7 +1060,7 @@ psql_obs <<< 'SELECT version, success FROM flyway_schema_history WHERE version I
 | Pelo terminal | Pelo navegador | Resultado esperado |
 | --- | --- | --- |
 | Consulte `/actuator/health` do backend, `/-/ready`, `/api/health` e `/api/v1/targets`. | Abra `/targets` no Prometheus e **FlowSLA → FlowSLA — Observabilidade** no Grafana. | Backend `UP`, banco do Grafana `ok` e jobs `prometheus`, `backend` e `rabbitmq` saudáveis. O MS aparece quando conectado. |
-| Consulte `/api/v1/rules?type=alert`. | Abra **Alerting → Alert rules** e selecione **List**. | Três regras padrão. Se o deploy aplicar o overlay de MS obrigatório, aparece a quarta. Em uma stack ociosa e saudável as regras voltam a **Normal** após a janela de recuperação. |
+| Consulte `/api/v1/rules?type=alert`. | Abra **Alerting → Alert rules** e selecione **List**. | Nove regras padrão. Se o deploy aplicar o overlay de MS obrigatório, aparecem mais quatro. Em uma stack ociosa e saudável as regras voltam a **Normal** após a janela de recuperação. |
 | Consulte a versão mais recente em `flyway_schema_history` no banco `app_principal`. | No Swagger, faça **Authorize** como gestor e execute `GET /api/usuarios/me`. | Última migração aplicada com sucesso e HTTP 200 para o usuário autenticado. |
 
 Em test, primeiro consulte `amostra_obs 'up{job="ms-notificacoes"}'` com o MS ausente. O resultado esperado é vazio. Para conferir a coleta, prepare um arquivo local do MS com `FLOWSLA_NETWORK_NAME` igual à rede **de test**, credenciais do banco `notificacoes` e broker de test, emissor do Keycloak de test e SMTP do Mailpit. O `compose.prod.yaml` do repositório irmão cria só o MS e o conecta à rede informada. Use um nome de projeto próprio para essa instância.
@@ -1181,6 +1181,80 @@ docker compose --env-file .envs/.env.prod -f infra/docker-compose.yml \
 ```
 
 Se produção já estiver acessível pelo caminho autorizado, consulte `/-/ready`, `/api/v1/targets`, `/api/v1/rules` e o dashboard. Registre ausência de acesso ou stack desligada como execução não verificada. Reserve as ações que geram massa ou alteram a stack para dev e test.
+
+## 3I. Grafana instalado no host ([observabilidade - 09])
+
+Use quando o Grafana já estiver instalado na máquina (pacote do sistema, porta 3000), em vez do Grafana do Compose. O Prometheus e o Alertmanager continuam no Compose, publicados em loopback.
+
+1. Suba a stack com o overlay de MS. Para não tocar nos volumes de dev, use um projeto próprio: `projeto=flowsla-observabilidade`. Em um realm novo, o client `flowsla-metrics` já nasce com as duas audiências. Para usar um realm existente, faça antes o passo de atualização da [observabilidade-09](tasks/observabilidade/observabilidade-09-correcoes-revisao.md#atenção-ao-atualizar-um-ambiente-existente).
+
+   ```bash
+   docker compose -p flowsla-observabilidade --env-file .envs/.env.dev \
+     -f infra/docker-compose.yml -f infra/docker-compose.dev.yml -f infra/docker-compose.alertas-ms.yml \
+     --profile ms up -d --build --wait
+   ```
+
+2. Copie o datasource e o dashboard para o Grafana do host e reinicie o serviço. O datasource usa as portas padrão `19090` e `19093`. Se `PROMETHEUS_LOCAL_PORT` ou `ALERTMANAGER_LOCAL_PORT` forem outras, ajuste a cópia em `/etc/grafana`.
+
+   ```bash
+   sudo cp infra/grafana/local/prometheus.yml /etc/grafana/provisioning/datasources/flowsla.yml
+   sudo cp infra/grafana/provisioning/dashboards/flowsla.yml /etc/grafana/provisioning/dashboards/flowsla.yml
+   sudo install -D -m 644 -o root -g grafana infra/grafana/dashboards/flowsla-observabilidade.json \
+     /var/lib/grafana/dashboards/flowsla-observabilidade.json
+   sudo systemctl restart grafana-server
+   ```
+
+3. Abra `http://localhost:3000`, entre com a conta do seu Grafana e abra **Dashboards → FlowSLA → FlowSLA — Observabilidade**. Repita o `install` do JSON sempre que o dashboard mudar no repositório. O provider relê a pasta a cada 30 s.
+
+| Verificação | Resultado esperado |
+| --- | --- |
+| **Connections → Data sources** | `Prometheus` passa em **Save & test**. O `Alertmanager` não tem teste de conexão no Grafana: a verificação dele é a linha de **Silences** abaixo. |
+| Linha **Saúde da coleta** | Backend, RabbitMQ, Notificações, Keycloak e MinIO em **UP**. |
+| **Alerting → Alert rules**, datasource Prometheus | Treze regras, nove padrão e quatro do overlay, todas **Normal** com a stack saudável. |
+| **Alerting → Silences**, Alertmanager `Alertmanager` | Tela do Alertmanager carrega, sem silêncios. |
+
+Para desfazer, remova os dois arquivos de `/etc/grafana/provisioning` e o JSON de `/var/lib/grafana/dashboards` e reinicie o `grafana-server`.
+
+## 3J. Alertas entregues por e-mail ([observabilidade - 09])
+
+Continue com a stack da 3I. Os e-mails chegam ao Mailpit (`http://localhost:8025` em dev) com assunto `[FIRING:1] <alerta>` e, na recuperação, `[RESOLVED]`. O Alertmanager agrupa por 30 s antes do primeiro envio. Acompanhe também `http://127.0.0.1:19093` e o Prometheus em `http://127.0.0.1:19090/alerts`.
+
+```bash
+compose_obs() {
+  docker compose -p flowsla-observabilidade --env-file .envs/.env.dev \
+    -f infra/docker-compose.yml -f infra/docker-compose.dev.yml -f infra/docker-compose.alertas-ms.yml \
+    --profile ms "$@"
+}
+alertas() { curl -fsS http://127.0.0.1:19090/api/v1/alerts | jq -r '.data.alerts[] | "\(.state)\t\(.labels.alertname)\t\(.labels.queue // .labels.instance // "")"'; }
+```
+
+| Ação | Alerta esperado | Volta ao normal |
+| --- | --- | --- |
+| Bloquear só o usuário do backend no banco (bloco abaixo) | `BackendSemBanco` firing em 2 a 3 min: a leitura agendada espera o timeout do pool, e a regra exige 1 min de `NaN`. O backend continua `UP` e o painel de idade da outbox fica sem pontos. | Devolver o `LOGIN` ao usuário. O gauge volta a ter valor, e o e-mail `[RESOLVED]` chega no próximo agrupamento, em até 5 min. |
+| `compose_obs stop postgres` | O Keycloak usa o mesmo PostgreSQL. O Prometheus não obtém token, e `AlvoIndisponivel` dispara para `backend` (e `MsNotificacoesIndisponivel`), com erro `oauth2` em **Targets**. | `compose_obs start postgres`. |
+| `compose_obs stop ms-notificacoes` | `MsNotificacoesIndisponivel` e `FilasNotificacaoSemConsumidor` (email e interna) após 1 a 2 min. | `compose_obs start ms-notificacoes`. |
+| `docker pause flowsla-observabilidade-mailpit-1` e um e-mail para algum cliente (atribua ou resolva um chamado pelo Swagger) | O circuito abre na primeira falha e alterna `OPEN`/`HALF_OPEN`. `CircuitoSmtpAberto` e `FilasNotificacaoSemConsumidor` (email) disparam em cerca de 5 min. Os e-mails de alerta só saem quando o Mailpit voltar. | `docker unpause flowsla-observabilidade-mailpit-1`. O circuito fecha em segundos, e a fila de e-mail drena. |
+| `compose_obs stop minio` | `AlvoIndisponivel` com `job=minio` após 1 min. | `compose_obs start minio`. |
+| `compose_obs stop keycloak` | `AlvoIndisponivel` com `job=keycloak` e, quando o token em cache do Prometheus expirar, também com `job=backend` e `job=ms-notificacoes`. | `compose_obs start keycloak`. |
+
+**Backend sem banco.** Bloqueia só o usuário do backend e derruba as conexões dele; Keycloak e MS seguem normais.
+
+```bash
+usuario_app=$(grep '^DATABASE_USER=' .envs/.env.dev | cut -d= -f2)
+psql_admin() { compose_obs exec -T postgres sh -c 'psql -XqAt -U "$POSTGRES_USER" -d postgres'; }
+printf 'ALTER ROLE "%s" NOLOGIN;\nSELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = %s;\n' "$usuario_app" "'$usuario_app'" | psql_admin
+# Depois de conferir o alerta e o e-mail:
+printf 'ALTER ROLE "%s" LOGIN;\n' "$usuario_app" | psql_admin
+```
+
+**Scrape do MS com token.** Sem token, o MS responde 401. Pelo Prometheus, o job continua `UP`.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/actuator/prometheus   # 401
+curl -fsS http://127.0.0.1:19090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.job)\t\(.health)\t\(.lastError)"'
+```
+
+Ao terminar, derrube só esse projeto: `compose_obs down -v`. O `-v` apaga apenas os volumes `flowsla-observabilidade_*`.
 
 ## 4. Cadastro de clientes ([cadastro - 01])
 

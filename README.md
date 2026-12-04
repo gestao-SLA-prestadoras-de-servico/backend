@@ -23,6 +23,7 @@ Este repositório é responsável pelo backend do **FlowSLA**, incluindo as docu
 | [Micrometer Prometheus](https://docs.micrometer.io/micrometer/reference/implementations/prometheus.html)   | 1.17.1                              |
 | [Prometheus](https://github.com/prometheus/prometheus/releases/tag/v3.16.0)                                 | 3.16.0 (imagem Docker)              |
 | [Grafana](https://github.com/grafana/grafana/releases/tag/v13.3.2)                                          | 13.3.2 (imagem Docker)              |
+| [Alertmanager](https://github.com/prometheus/alertmanager/releases/tag/v0.35.1)                             | 0.35.1 (imagem Docker)              |
 | [Flyway](https://documentation.red-gate.com/flyway)                                                        | 12.4.0 (+ `flyway-database-postgresql`) |
 | [Spring Modulith](https://spring.io/projects/spring-modulith)                                              | 2.1.1 (só verificação de módulos, nos testes) |
 | [Resilience4j](https://resilience4j.readme.io/) | 2.4.0 (`resilience4j-spring-boot4`; retry da Admin API do Keycloak, ver autenticacao-03, e do processamento das evidências, ver evidencia-03) |
@@ -276,7 +277,8 @@ O ambiente sobe o backend, suas dependências e os serviços de observabilidade.
 | Keycloak   | http://localhost:8081                          | console admin em `KEYCLOAK_ADMIN_USER`/`KEYCLOAK_ADMIN_PASSWORD`; realm `flowsla` importado de `infra/keycloak/realm-flowsla.json` |
 | Mailpit    | http://localhost:8025                          | caixa de e-mails de teste                                                  |
 | Prometheus | http://127.0.0.1:19090                         | coleta métricas próprias, do backend, do RabbitMQ e do ms-notificacoes quando disponível |
-| Grafana    | http://127.0.0.1:13000                         | datasource `prometheus` provisionado via rede interna                     |
+| Grafana    | http://127.0.0.1:13000                         | datasources `prometheus` e `alertmanager` provisionados via rede interna   |
+| Alertmanager | http://127.0.0.1:19093                       | envia os alertas por e-mail pelo `SMTP_HOST` do ambiente (Mailpit em dev)  |
 | ms-notificacoes | http://localhost:8082                     | profile `ms`, habilitado por `make run-dev`, com build de `../ms-notifications` |
 
 Em test e prod, as duas portas de observabilidade são publicadas em `127.0.0.1`. Os serviços ficam na rede `flowsla-<ENVIRONMENT>`, que o ms-notificacoes usa como rede externa para acessar PostgreSQL, RabbitMQ e Keycloak compartilhados.
@@ -334,6 +336,52 @@ Depois de subir a infraestrutura compartilhada, inicie o `compose.prod.yaml` no 
 
 A referência do módulo reúne as decisões técnicas, a integração com o ms-notificacoes e os sinais de diagnóstico. O roteiro 3H mostra como verificar dev e test pelo terminal e pelas interfaces. [Convenções de observabilidade](docs/tasks/observabilidade/CONVENÇÕES_OBSERVABILIDADE.md) · [Roteiro de validação](docs/plano-testes-manuais.md#3h-validação-da-operação-completa-observabilidade---08)
 
+#### O que é observado
+
+Cada linha diz o que se acompanha, por que importa e como é medido: a métrica no Prometheus, onde ela é gerada, o painel do dashboard **FlowSLA — Observabilidade** e o alerta que dispara.
+
+**Saúde dos serviços**
+
+| O que | Por que observar | Como é observado |
+| --- | --- | --- |
+| Coleta de cada serviço (backend, RabbitMQ, Keycloak, MinIO, ms-notificacoes) | Se a coleta falha, o serviço está fora do ar ou inacessível, e todos os outros sinais dele ficam cegos. | `up{job}`, gerada pelo próprio Prometheus a cada coleta de 15 s. Painéis da linha **Saúde da coleta**. Alertas `AlvoIndisponivel` (backend, RabbitMQ, Keycloak e MinIO, 1 min) e `MsNotificacoesIndisponivel` (nenhuma réplica saudável, 1 min). Erro `oauth2` em **Targets** aponta para o Keycloak, que usa o mesmo PostgreSQL. |
+| Acesso do backend ao banco | O backend pode continuar respondendo sem conseguir ler nem gravar, o que para outbox, chamados e rotinas. | `outbox_pendente_mais_antigo_idade_seconds` vira `NaN` quando a leitura agendada (`app.metricas.atualizacao`, 15 s) falha. `hikaricp_connections_active/pending/max` mostram o pool. Painéis **Idade do evento pendente mais antigo** (sem pontos) e **Conexões do banco (Hikari)**. Alerta `BackendSemBanco` (1 min). |
+
+**API do backend**
+
+| O que | Por que observar | Como é observado |
+| --- | --- | --- |
+| Erros 5xx | Indicam falha do servidor que o usuário percebe, diferente dos 4xx de uso incorreto. | `http_server_requests_seconds_count{status=~"5.."}`, gerada pelo Spring Boot Actuator. Painel **Respostas 5xx por segundo**, por URI. Sem alerta. |
+| Latência | Lentidão aparece antes da falha e afeta a experiência no frontend. | Histograma `http_server_requests_seconds_bucket` (habilitado em `application.properties`), sem o `/actuator`. Painel **Latência p95 da API**. Sem alerta. |
+| Memória da JVM | Heap perto do máximo leva a pausas longas de GC e a `OutOfMemoryError`. | `jvm_memory_used_bytes` e `jvm_memory_max_bytes{area="heap"}`, do Micrometer. Painel **Heap da JVM**. Sem alerta. |
+
+**Fluxo de eventos e filas**
+
+| O que | Por que observar | Como é observado |
+| --- | --- | --- |
+| Outbox (RF-64) | Evento pendente é notificação ou processamento que ainda não saiu. Idade crescendo indica publicador travado ou rota sem fila. | `outbox_eventos_pendentes` e `outbox_pendente_mais_antigo_idade_seconds`, de `MetricasOutbox`. Painéis **Eventos pendentes na outbox** e **Idade do evento pendente mais antigo**. Alerta `OutboxAntiga` (mais de 5 min, por 2 min). |
+| Profundidade e consumo das filas (RF-64) | Fila crescendo ou sem consumidor significa trabalho parado: e-mails, notificações internas, processamento de evidências. | `rabbitmq_detailed_queue_messages`, `_ready`, `_unacked`, `_consumers` e `_acked_total`, do plugin `rabbitmq_prometheus` (vhost `/`). Painéis da linha **RabbitMQ · Filas e DLQs**. Alertas `FilaAcumulando` (mais de 100 prontas por 10 min, fora de DLQs e retry), `FilaEvidenciasSemConsumidor` e `FilasNotificacaoSemConsumidor` (2 min). |
+| DLQs (RF-64) | Mensagem na DLQ foi descartada após falha e precisa de análise ou reprocessamento manual. | `rabbitmq_detailed_queue_messages{queue=~".+[.]dlq"}`. Painel **Mensagens em DLQs**. Alerta `MensagemEmDlq` (ao menos uma por 1 min). |
+
+**Regras de negócio e rotinas**
+
+| O que | Por que observar | Como é observado |
+| --- | --- | --- |
+| Violações de SLA | É o indicador central do produto: prazo de resposta, campo ou resolução estourado. | `sla_violacoes_total{relogio}`, incrementado pela `RotinaViolacao`. Painel **Violações de SLA no intervalo** (`increase`). Sem alerta operacional: a violação já notifica gestores e técnico. |
+| Execução da rotina de violação | Se a rotina para, nenhuma violação nova é marcada nem notificada, e o contador acima fica parado sem que isso pareça erro. | Timer `sla_rotina_violacao_seconds_count`, registrado com zero na subida e medido a cada execução (cron de 15 min). Painel **Execuções da rotina de violação por hora**. Alerta `RotinaViolacaoParada` (nenhuma execução em 45 min). |
+| Evidências | Evidência em `FALHA` não gera derivados e fica indisponível para o chamado. | `evidencias{estado}`, de `MetricasEvidencias` (leitura agendada). Painel **Evidências por estado**. Alerta `EvidenciasEmFalha` (novas falhas em 15 min). |
+| Retenção de dados (LGPD) | Falha na rotina diária deixa dados além do prazo de retenção. | `retencao_itens_total`, `retencao_falhas_total` e `retencao_duracao_seconds`, por passo, da `RotinaRetencao`. Painel **Retenção nas últimas 24 h**. Alerta `RetencaoFalhou` (qualquer falha em 24 h, inclusive a primeira). |
+
+**ms-notificacoes (RF-65)**
+
+| O que | Por que observar | Como é observado |
+| --- | --- | --- |
+| Eventos processados e entregas | Mostram que as notificações estão saindo, por canal. | `notificacoes_eventos_processados_total{canal}` e `notificacoes_entregas_total{canal,resultado}`, coletados do MS com o token de `flowsla-metrics`. Painéis **Eventos processados no intervalo** e **Entregas por resultado no intervalo**. |
+| Falhas de entrega | Separam indisponibilidade do SMTP, transporte e eventos inválidos, cada um com uma ação diferente. | `notificacoes_falhas_total{canal,categoria}`. Painel **Falhas no intervalo**. Alerta `FalhasNotificacao` (mais de 5 em 10 min, por canal e categoria). |
+| Circuito SMTP | Com o SMTP fora, o MS pausa o consumo de e-mail de propósito: os e-mails ficam na fila até o servidor voltar. | `notificacoes_smtp_circuito_estado{estado}`, `_habilitado` e `_transicoes_total`. Painéis **Estado do circuito SMTP** e **Transições do circuito SMTP no intervalo**. Alerta `CircuitoSmtpAberto` (fora de `CLOSED` por 5 min). |
+
+Os alertas chegam por e-mail pelo Alertmanager, com aviso de disparo e de resolução, como descrito abaixo. Alertas do ms-notificacoes só são carregados com `infra/docker-compose.alertas-ms.yml`.
+
 Prometheus e Grafana usam `unless-stopped` e têm volumes de dados próprios nos três ambientes. O Compose nomeia os volumes como `<projeto>_prometheus-<ambiente>` e `<projeto>_grafana-<ambiente>`. Para rodar ambientes no mesmo host, escolha duas portas livres diferentes para cada um e use valores distintos de `ENVIRONMENT` e de projeto Compose em cópias isoladas.
 
 | Variável em `.envs/.env.<ambiente>` | Valor inicial ou uso |
@@ -344,6 +392,9 @@ Prometheus e Grafana usam `unless-stopped` e têm volumes de dados próprios nos
 | `PROMETHEUS_RETENTION_SIZE` | `5GB`, retenção por tamanho |
 | `GRAFANA_ADMIN_USER` | `admin` nos exemplos, nome obrigatório para a conta inicial |
 | `GRAFANA_ADMIN_PASSWORD` | Senha inicial obrigatória. Substitua o valor ilustrativo por uma senha própria. |
+| `ALERTMANAGER_LOCAL_PORT` | `19093`, porta de `127.0.0.1` para `alertmanager:9093` |
+| `ALERTMANAGER_EMAIL_FROM` | Remetente obrigatório dos e-mails de alerta |
+| `ALERTMANAGER_EMAIL_TO` | Destinatário obrigatório dos e-mails de alerta |
 | `KEYCLOAK_METRICS_CLIENT_SECRET` | Segredo obrigatório do client `flowsla-metrics`, reutilizado da tarefa 1. |
 | `KEYCLOAK_HOSTNAME_URL` | URL base do Keycloak, sem `/realms/flowsla`. Padrão `http://localhost:8081` em dev e `http://keycloak:8080` em test. Obrigatória com a URL pública em prod. |
 
@@ -355,26 +406,37 @@ O job `backend` solicita o token em `http://keycloak:8080/realms/flowsla/protoco
 
 O job `rabbitmq` coleta `http://rabbitmq:15692/metrics/detailed` pela rede Compose, com a porta `15692` interna. As séries `rabbitmq_detailed_queue_*` incluem profundidade, mensagens prontas e sem ACK, consumidores e entregas confirmadas por fila no vhost `/`. A taxa de ACK em mensagens por segundo pode ser consultada com `rate(rabbitmq_detailed_queue_messages_acked_total{job="rabbitmq"}[5m])`. As filas `.dlq` usam a mesma métrica de profundidade. O [roteiro 3D](docs/plano-testes-manuais.md#3d-coleta-de-métricas-do-rabbitmq-observabilidade---04) demonstra essas transições no Bash.
 
-O job `ms-notificacoes` resolve `ms-notificacoes` por DNS `A` e coleta `/actuator/prometheus` na porta `8081` sem JWT. Em dev, o alvo aparece com o profile `ms`. Cada réplica mantém seu rótulo `instance`. Consulte `up{job="ms-notificacoes"}`, `notificacoes_eventos_processados_total` por canal, `notificacoes_falhas_total` por canal e categoria e `notificacoes_smtp_circuito_estado` por estado. Ao migrar do coletor antigo do MS, confirme primeiro o alvo central e depois pare somente os containers Prometheus e Grafana antigos, preservando seus volumes. A [seção 3E](docs/plano-testes-manuais.md#3e-coleta-de-métricas-do-ms-notificacoes-observabilidade---05) cobre os dois Composes e a recuperação SMTP em dev isolado.
+O job `ms-notificacoes` resolve `ms-notificacoes` por DNS `A` e coleta `/actuator/prometheus` na porta `8081` com o mesmo token do client `flowsla-metrics`, que também leva a audiência `ms-notificacoes`. Em dev, o alvo aparece com o profile `ms`. Cada réplica mantém seu rótulo `instance`. Consulte `up{job="ms-notificacoes"}`, `notificacoes_eventos_processados_total` por canal, `notificacoes_falhas_total` por canal e categoria e `notificacoes_smtp_circuito_estado` por estado. Ao migrar do coletor antigo do MS, confirme primeiro o alvo central e depois pare somente os containers Prometheus e Grafana antigos, preservando seus volumes. A [seção 3E](docs/plano-testes-manuais.md#3e-coleta-de-métricas-do-ms-notificacoes-observabilidade---05) cobre os dois Composes e a recuperação SMTP em dev isolado.
 
 A conta e a senha iniciais do Grafana ficam persistidas no volume. Alterar `GRAFANA_ADMIN_PASSWORD` no `.env` e recriar o container mantém a senha da conta existente. Faça a troca pela administração do Grafana. A verificação dos dois serviços em uma cópia isolada está na [seção 3B do roteiro](docs/plano-testes-manuais.md#3b-prometheus-e-grafana-no-compose-observabilidade---02).
 
 O Grafana provisiona **FlowSLA — Observabilidade** na pasta **FlowSLA**, em `/d/flowsla-observabilidade`. O JSON em `infra/grafana/dashboards/` é a fonte do dashboard. Nele, `0` é um valor medido, `No data` indica que a consulta ainda não tem amostras suficientes e `DOWN` indica que o Prometheus falhou ao coletar o alvo. A [seção 3F](docs/plano-testes-manuais.md#3f-dashboard-consolidado-observabilidade---06) mostra como reproduzir e conferir os três casos.
 
-O Prometheus avalia as regras de `infra/prometheus/rules/` a cada 15 s. O Grafana exibe seus estados em **Alerting → Alert rules**, pelo datasource `prometheus`, em modo somente leitura. Os alertas são para acompanhamento nesse painel, sem destinos de notificação.
+O Prometheus avalia as regras de `infra/prometheus/rules/` a cada 15 s e envia os alertas ao Alertmanager. O Alertmanager agrupa por regra e job e manda e-mail de disparo e de resolução para `ALERTMANAGER_EMAIL_TO`, pelo mesmo `SMTP_HOST`/`SMTP_PORT` do ambiente. A configuração é gerada pelo Compose (`configs.alertmanager`). O Grafana exibe os estados em **Alerting → Alert rules** e os silêncios pelo datasource `alertmanager`.
 
-| Regra | Condição contínua para disparo |
-| --- | --- |
-| `AlvoIndisponivel` | Backend ou RabbitMQ com `up=0` por 1 min, por instância. |
-| `OutboxAntiga` | Idade do pendente mais antigo acima de 5 min por 2 min. A outbox vazia registra idade `0`. |
-| `MensagemEmDlq` | Ao menos uma mensagem em uma fila `.dlq` do vhost `/` por 1 min, por fila. |
-| `MsNotificacoesIndisponivel` | Nenhuma réplica saudável descoberta por 1 min. Ativação por overlay. |
+| Regra | Severidade | Condição contínua para disparo |
+| --- | --- | --- |
+| `AlvoIndisponivel` | critical | Backend, RabbitMQ, Keycloak ou MinIO com `up=0` por 1 min, por instância. |
+| `OutboxAntiga` | critical | Idade do pendente mais antigo acima de 5 min por 2 min. A outbox vazia registra idade `0`. |
+| `BackendSemBanco` | critical | Gauge da outbox em `NaN` por 1 min: o backend responde, mas a leitura no banco falha. Com o PostgreSQL inteiro fora, o Keycloak cai junto e dispara `AlvoIndisponivel`. |
+| `RotinaViolacaoParada` | warning | Nenhuma execução da rotina de violação em 45 min, com o processo de pé há mais de 45 min. |
+| `RetencaoFalhou` | warning | `retencao_falhas_total` cresceu nas últimas 24 h, por passo. |
+| `EvidenciasEmFalha` | warning | Evidências novas no estado `FALHA` nos últimos 15 min. |
+| `FilaEvidenciasSemConsumidor` | critical | `evidencias.processamento` sem consumidor por 2 min. |
+| `FilaAcumulando` | warning | Mais de 100 mensagens prontas por 10 min, fora de DLQs e filas de retry. |
+| `MensagemEmDlq` | warning | Ao menos uma mensagem em uma fila `.dlq` do vhost `/` por 1 min, por fila. |
+| `MsNotificacoesIndisponivel` | critical | Nenhuma réplica saudável descoberta por 1 min. Ativação por overlay. |
+| `FilasNotificacaoSemConsumidor` | critical | `notificacoes.email` ou `notificacoes.interna` sem consumidor por 2 min. Ativação por overlay. |
+| `CircuitoSmtpAberto` | warning | Circuito SMTP do MS fora de `CLOSED` (aberto ou em sondagem) por 5 min. Ativação por overlay. |
+| `FalhasNotificacao` | warning | Mais de 5 falhas em 10 min, por canal e categoria. Ativação por overlay. |
 
 Depois que a condição cessa, a regra mantém o alerta disparado por mais 30 s. Séries ausentes de outbox ou DLQ não ativam alertas. Se uma série sumir durante um incidente, confira `up` e **Targets** no Prometheus antes de concluir que a fila foi drenada.
 
 Quando o deploy exigir o MS de notificações, acrescente `-f infra/docker-compose.alertas-ms.yml` depois dos arquivos Compose do ambiente. Em dev, `--profile ms` sobe o serviço e o overlay habilita a regra. Uma réplica saudável basta para mantê-la normal, mesmo que um endereço anterior ainda esteja no DNS.
 
-Ao atualizar, use os arquivos Compose do ambiente e execute `up -d --no-deps --force-recreate prometheus grafana` para carregar as regras e o datasource com os volumes atuais. Confira `/api/v1/rules` no Prometheus e **Alerting → Alert rules** no Grafana. A [seção 3G](docs/plano-testes-manuais.md#3g-alertas-operacionais-observabilidade---07) detalha a validação com `promtool` e em dev isolado.
+Ao atualizar, use os arquivos Compose do ambiente e execute `up -d` para criar o `alertmanager` e recriar `keycloak`, `minio`, `prometheus` e `grafana` com os volumes atuais. Os passos da [observabilidade-09](docs/tasks/observabilidade/observabilidade-09-correcoes-revisao.md#atenção-ao-atualizar-um-ambiente-existente) cobrem as variáveis novas e o mapper do realm. Confira `/api/v1/rules` no Prometheus e **Alerting → Alert rules** no Grafana. A [seção 3G](docs/plano-testes-manuais.md#3g-alertas-operacionais-observabilidade---07) detalha a validação com `promtool` e em dev isolado, e a [3J](docs/plano-testes-manuais.md#3j-alertas-entregues-por-e-mail-observabilidade---09) dispara cada alerta e confere o e-mail.
+
+Para usar um Grafana instalado no host em vez do container, `infra/grafana/local/prometheus.yml` provisiona os mesmos datasources apontando para as portas de loopback. Veja a [seção 3I](docs/plano-testes-manuais.md#3i-grafana-instalado-no-host-observabilidade---09).
 
 ## Como executar os testes:
 
@@ -437,6 +499,7 @@ Convenções transversais ficam em arquivo próprio em `docs/` (ex.: `docs/conve
 │   │   └── realm-flowsla.json # Realm importado na subida (papéis, clients, gestor inicial, SMTP)
 │   ├── postgres
 │   │   └── init.sql # Bancos e usuários do PostgreSQL compartilhado
+│   ├── grafana # Provisionamento e dashboard; local/ para o Grafana instalado no host
 │   ├── prometheus # Configuração de coleta, regras de alerta e testes do promtool
 │   ├── rabbitmq
 │   │   ├── generate_definitions.py # Gera o definitions.json (usuário de .envs + topologia) a cada subida

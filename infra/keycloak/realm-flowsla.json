@@ -120,6 +120,16 @@
           }
         },
         {
+          "name": "audience-ms-notificacoes",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ms-notificacoes",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
           "name": "metrics-read",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-usermodel-client-role-mapper",

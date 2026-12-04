@@ -30,9 +30,14 @@ services:
     volumes:
       - grafana-prod:/var/lib/grafana
 
+  alertmanager:
+    volumes:
+      - alertmanager-prod:/alertmanager
+
 volumes:
   pgdata-prod:
   rabbitmq-prod:
   minio-prod:
   prometheus-prod:
   grafana-prod:
+  alertmanager-prod:

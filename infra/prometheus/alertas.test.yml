@@ -18,13 +18,13 @@ tests:
       - expr: &alvos 'ALERTS{alertname="AlvoIndisponivel"}'
         eval_time: 1m
         exp_samples:
-          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="backend",instance="backend-app:8080"}', value: 1}
-          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="rabbitmq",instance="rabbitmq:15692"}', value: 1}
+          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
+          - {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="pending",job="rabbitmq",instance="rabbitmq:15692",severity="critical"}', value: 1}
       - expr: *alvos
         eval_time: 1m15s
         exp_samples:
-          - &backend_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="backend",instance="backend-app:8080"}', value: 1}
-          - &rabbit_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="rabbitmq",instance="rabbitmq:15692"}', value: 1}
+          - &backend_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
+          - &rabbit_disparado {labels: 'ALERTS{alertname="AlvoIndisponivel",alertstate="firing",job="rabbitmq",instance="rabbitmq:15692",severity="critical"}', value: 1}
       - expr: *alvos
         eval_time: 1m45s
         exp_samples: [*backend_disparado, *rabbit_disparado]
@@ -43,14 +43,14 @@ tests:
       - expr: &outbox 'ALERTS{alertname="OutboxAntiga"}'
         eval_time: 15s
         exp_samples:
-          - &outbox_pendente {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="pending",job="backend",instance="backend-app:8080"}', value: 1}
+          - &outbox_pendente {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="pending",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
       - expr: *outbox
         eval_time: 2m
         exp_samples: [*outbox_pendente]
       - expr: *outbox
         eval_time: 2m15s
         exp_samples:
-          - &outbox_disparada {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="firing",job="backend",instance="backend-app:8080"}', value: 1}
+          - &outbox_disparada {labels: 'ALERTS{alertname="OutboxAntiga",alertstate="firing",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
       - expr: *outbox
         eval_time: 2m45s
         exp_samples: [*outbox_disparada]
@@ -75,18 +75,18 @@ tests:
       - expr: &dlqs 'ALERTS{alertname="MensagemEmDlq"}'
         eval_time: 1m
         exp_samples:
-          - {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}', value: 1}
-          - &interna_pendente {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq"}', value: 1}
+          - {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq",severity="warning"}', value: 1}
+          - &interna_pendente {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="pending",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq",severity="warning"}', value: 1}
       - expr: *dlqs
         eval_time: 1m15s
         exp_samples:
-          - &email_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}', value: 1}
+          - &email_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.email.dlq",severity="warning"}', value: 1}
           - *interna_pendente
       - expr: *dlqs
         eval_time: 1m30s
         exp_samples:
           - *email_disparada
-          - &interna_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq"}', value: 1}
+          - &interna_disparada {labels: 'ALERTS{alertname="MensagemEmDlq",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.interna.dlq",severity="warning"}', value: 1}
       - expr: *dlqs
         eval_time: 1m45s
         exp_samples: [*email_disparada, *interna_disparada]
@@ -108,11 +108,11 @@ tests:
       - expr: &ms 'ALERTS{alertname="MsNotificacoesIndisponivel"}'
         eval_time: 45s
         exp_samples:
-          - &ms_pendente {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="pending",job="ms-notificacoes"}', value: 1}
+          - &ms_pendente {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="pending",job="ms-notificacoes",severity="critical"}', value: 1}
       - expr: *ms
         eval_time: 1m
         exp_samples:
-          - &ms_disparado {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="firing",job="ms-notificacoes"}', value: 1}
+          - &ms_disparado {labels: 'ALERTS{alertname="MsNotificacoesIndisponivel",alertstate="firing",job="ms-notificacoes",severity="critical"}', value: 1}
       - expr: *ms
         eval_time: 1m30s
         exp_samples: [*ms_disparado]
@@ -146,3 +146,156 @@ tests:
       - expr: *ms
         eval_time: 2m
         exp_samples: []
+
+  - name: Banco inacessível pelo backend vira NaN no gauge da outbox
+    interval: 15s
+    input_series:
+      - series: 'outbox_pendente_mais_antigo_idade_seconds{job="backend",instance="backend-app:8080"}'
+        values: '0 NaN NaN NaN NaN NaN 0 0 0 0'
+    promql_expr_test:
+      - expr: &banco 'ALERTS{alertname="BackendSemBanco"}'
+        eval_time: 15s
+        exp_samples:
+          - {labels: 'ALERTS{alertname="BackendSemBanco",alertstate="pending",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
+      - expr: *banco
+        eval_time: 1m15s
+        exp_samples:
+          - &banco_disparado {labels: 'ALERTS{alertname="BackendSemBanco",alertstate="firing",job="backend",instance="backend-app:8080",severity="critical"}', value: 1}
+      - expr: *banco
+        eval_time: 1m45s
+        exp_samples: [*banco_disparado]
+      - expr: *banco
+        eval_time: 2m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="OutboxAntiga"}'
+        eval_time: 1m15s
+        exp_samples: []
+
+  - name: Rotina de violação parada só depois de 45 min de processo
+    interval: 1m
+    input_series:
+      - series: 'sla_rotina_violacao_seconds_count{job="backend",instance="backend-app:8080"}'
+        values: '0+1x15 16x60'
+      - series: 'process_start_time_seconds{job="backend",instance="backend-app:8080"}'
+        values: '0x80'
+    promql_expr_test:
+      - expr: &rotina 'ALERTS{alertname="RotinaViolacaoParada"}'
+        eval_time: 50m
+        exp_samples: []
+      - expr: *rotina
+        eval_time: 1h5m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="RotinaViolacaoParada",alertstate="firing",job="backend",instance="backend-app:8080",severity="warning"}', value: 1}
+
+  - name: Rotina de violação sem execução logo após subir não alerta
+    interval: 1m
+    input_series:
+      - series: 'sla_rotina_violacao_seconds_count{job="backend",instance="backend-app:8080"}'
+        values: '0x40'
+      - series: 'process_start_time_seconds{job="backend",instance="backend-app:8080"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="RotinaViolacaoParada"}'
+        eval_time: 40m
+        exp_samples: []
+
+  - name: Retenção, evidências em falha e filas
+    interval: 1m
+    input_series:
+      - series: 'retencao_falhas_total{job="backend",instance="backend-app:8080",passo="evidencias"}'
+        values: '0 0 1 1 1'
+      - series: 'evidencias{job="backend",instance="backend-app:8080",estado="FALHA"}'
+        values: '3 3 4 4 4'
+      - series: 'evidencias{job="backend",instance="backend-app:8080",estado="RECEBIDA"}'
+        values: '0 5 9 9 9'
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",vhost="/",queue="evidencias.processamento"}'
+        values: '1 0 0 0 0'
+      - series: 'rabbitmq_detailed_queue_messages_ready{job="rabbitmq",vhost="/",queue="notificacoes.email"}'
+        values: '101x15'
+      - series: 'rabbitmq_detailed_queue_messages_ready{job="rabbitmq",vhost="/",queue="notificacoes.retry.email.1"}'
+        values: '500x15'
+      - series: 'rabbitmq_detailed_queue_messages_ready{job="rabbitmq",vhost="/",queue="notificacoes.email.dlq"}'
+        values: '500x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="RetencaoFalhou"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="RetencaoFalhou",alertstate="firing",job="backend",instance="backend-app:8080",passo="evidencias",severity="warning"}', value: 1}
+      - expr: 'ALERTS{alertname="EvidenciasEmFalha"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="EvidenciasEmFalha",alertstate="firing",job="backend",instance="backend-app:8080",estado="FALHA",severity="warning"}', value: 1}
+      - expr: 'ALERTS{alertname="FilaEvidenciasSemConsumidor"}'
+        eval_time: 4m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="FilaEvidenciasSemConsumidor",alertstate="firing",job="rabbitmq",vhost="/",queue="evidencias.processamento",severity="critical"}', value: 1}
+      - expr: 'ALERTS{alertname="FilaAcumulando"}'
+        eval_time: 11m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="FilaAcumulando",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.email",severity="warning"}', value: 1}
+
+  - name: Notificações sem consumidor, circuito SMTP oscilando entre OPEN e HALF_OPEN, circuito desligado e falhas
+    interval: 1m
+    input_series:
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",vhost="/",queue="notificacoes.email"}'
+        values: '0x5'
+      - series: 'rabbitmq_detailed_queue_consumers{job="rabbitmq",vhost="/",queue="notificacoes.interna"}'
+        values: '2x5'
+      - series: 'notificacoes_smtp_circuito_estado{job="ms-notificacoes",instance="ms:8081",estado="OPEN"}'
+        values: '1 0 1 1 0 1 1 0'
+      - series: 'notificacoes_smtp_circuito_estado{job="ms-notificacoes",instance="ms:8081",estado="HALF_OPEN"}'
+        values: '0 1 0 0 1 0 0 1'
+      - series: 'notificacoes_smtp_circuito_estado{job="ms-notificacoes",instance="ms:8081",estado="CLOSED"}'
+        values: '0x7'
+      - series: 'notificacoes_smtp_circuito_habilitado{job="ms-notificacoes",instance="ms:8081"}'
+        values: '1x7'
+      - series: 'notificacoes_smtp_circuito_estado{job="ms-notificacoes",instance="desligado:8081",estado="CLOSED"}'
+        values: '0x7'
+      - series: 'notificacoes_smtp_circuito_habilitado{job="ms-notificacoes",instance="desligado:8081"}'
+        values: '0x7'
+      - series: 'notificacoes_falhas_total{job="ms-notificacoes",instance="ms:8081",canal="email",categoria="transporte"}'
+        values: '0 3 6 9'
+      - series: 'up{job="ms-notificacoes",instance="ms:8081"}'
+        values: '1x7'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="FilasNotificacaoSemConsumidor"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="FilasNotificacaoSemConsumidor",alertstate="firing",job="rabbitmq",vhost="/",queue="notificacoes.email",severity="critical"}', value: 1}
+      - expr: &circuito 'ALERTS{alertname="CircuitoSmtpAberto"}'
+        eval_time: 4m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="CircuitoSmtpAberto",alertstate="pending",job="ms-notificacoes",instance="ms:8081",severity="warning"}', value: 1}
+      - expr: *circuito
+        eval_time: 5m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="CircuitoSmtpAberto",alertstate="firing",job="ms-notificacoes",instance="ms:8081",severity="warning"}', value: 1}
+      - expr: 'ALERTS{alertname="FalhasNotificacao"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="FalhasNotificacao",alertstate="firing",canal="email",categoria="transporte",severity="warning"}', value: 1}
+      - expr: 'ALERTS{alertname="MsNotificacoesIndisponivel"}'
+        eval_time: 3m
+        exp_samples: []
+
+  - name: Contadores de falha que nascem já com a rajada
+    interval: 1m
+    input_series:
+      - series: 'notificacoes_falhas_total{job="ms-notificacoes",instance="ms:8081",canal="email",categoria="definitiva"}'
+        values: '_ _ 6x15'
+      - series: 'notificacoes_falhas_total{job="ms-notificacoes",instance="ms:8081",canal="interna",categoria="transporte"}'
+        values: '_ _ 2x15'
+      - series: 'retencao_falhas_total{job="backend",instance="backend-app:8080",passo="evidencias"}'
+        values: '_ _ 1x15'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="FalhasNotificacao"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="FalhasNotificacao",alertstate="firing",canal="email",categoria="definitiva",severity="warning"}', value: 1}
+      - expr: 'ALERTS{alertname="FalhasNotificacao"}'
+        eval_time: 14m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="RetencaoFalhou"}'
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="RetencaoFalhou",alertstate="firing",job="backend",instance="backend-app:8080",passo="evidencias",severity="warning"}', value: 1}

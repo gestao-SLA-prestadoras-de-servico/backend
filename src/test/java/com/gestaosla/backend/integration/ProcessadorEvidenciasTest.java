@@ -70,6 +70,7 @@ import com.gestaosla.backend.FotoTeste;
 import com.gestaosla.backend.RelogioMutavel;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.gestaosla.backend.evidencia.internal.ArmazenamentoTestHelper;
+import com.gestaosla.backend.evidencia.internal.MetricasEvidenciasTestHelper;
 import com.gestaosla.backend.outbox.internal.PublicadorOutboxTestHelper;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -428,6 +429,7 @@ class ProcessadorEvidenciasTest {
     }
 
     private double gauge(String estado) {
+        MetricasEvidenciasTestHelper.atualizar(contexto);
         return metricas.get("evidencias").tag("estado", estado).gauge().value();
     }
 

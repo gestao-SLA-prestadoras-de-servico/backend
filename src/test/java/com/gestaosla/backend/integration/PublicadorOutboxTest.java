@@ -32,6 +32,7 @@ import com.gestaosla.backend.RelogioMutavel;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.gestaosla.backend.outbox.api.EventoSaida;
 import com.gestaosla.backend.outbox.api.OutboxService;
+import com.gestaosla.backend.outbox.internal.MetricasOutboxTestHelper;
 import com.gestaosla.backend.outbox.internal.PublicadorOutboxTestHelper;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -177,11 +178,13 @@ class PublicadorOutboxTest {
         registrar(T0, "interna");
         registrar(T0.plusSeconds(600), "interna");
         relogio.definir(T0.plusSeconds(3600));
+        MetricasOutboxTestHelper.atualizar(contexto);
 
         assertThat(metricas.get("outbox.eventos.pendentes").gauge().value()).isEqualTo(2);
         assertThat(metricas.get("outbox.pendente.mais.antigo.idade").gauge().value()).isEqualTo(3600);
 
         PublicadorOutboxTestHelper.publicarPendentes(contexto);
+        MetricasOutboxTestHelper.atualizar(contexto);
 
         assertThat(metricas.get("outbox.eventos.pendentes").gauge().value()).isZero();
         assertThat(metricas.get("outbox.pendente.mais.antigo.idade").gauge().value()).isZero();

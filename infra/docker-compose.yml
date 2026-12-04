@@ -75,6 +75,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_PROMETHEUS_AUTH_TYPE: public # a porta 9000 não é publicada fora da rede interna em prod
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
       interval: 5s
@@ -92,6 +93,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true" # /metrics na porta de gerenciamento 9000, só na rede interna
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME_STRICT: "false"
       # Lidas pelos placeholders ${...} do realm-flowsla.json no import.
@@ -139,8 +141,30 @@ services:
       - ./prometheus/rules/operacionais.yml:/etc/prometheus/rules/operacionais.yml:ro,z
     secrets:
       - metrics_oauth_client_secret
+    depends_on:
+      alertmanager:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/bin/promtool", "check", "ready", "--url=http://127.0.0.1:9090"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Recebe os alertas do Prometheus e envia por e-mail pelo mesmo SMTP do ambiente (SMTP_HOST).
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address= # instância única, sem gossip
+    configs:
+      - source: alertmanager
+        target: /etc/alertmanager/alertmanager.yml
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_LOCAL_PORT:-19093}:9093"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -176,6 +200,26 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+
+# O Compose interpola as variáveis; o Alertmanager não expande variáveis de ambiente no arquivo.
+configs:
+  alertmanager:
+    content: |
+      global:
+        smtp_smarthost: ${SMTP_HOST}:${SMTP_PORT}
+        smtp_from: ${ALERTMANAGER_EMAIL_FROM:?Defina ALERTMANAGER_EMAIL_FROM no arquivo de ambiente}
+        smtp_require_tls: false
+      route:
+        receiver: operacao
+        group_by: [alertname, job]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 4h
+      receivers:
+        - name: operacao
+          email_configs:
+            - to: ${ALERTMANAGER_EMAIL_TO:?Defina ALERTMANAGER_EMAIL_TO no arquivo de ambiente}
+              send_resolved: true
 
 secrets:
   metrics_oauth_client_secret:

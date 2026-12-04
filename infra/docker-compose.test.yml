@@ -22,6 +22,11 @@ services:
     volumes:
       - grafana-test:/var/lib/grafana
 
+  alertmanager:
+    volumes:
+      - alertmanager-test:/alertmanager
+
 volumes:
   prometheus-test:
   grafana-test:
+  alertmanager-test:

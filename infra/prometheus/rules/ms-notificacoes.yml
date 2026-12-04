@@ -1,3 +1,4 @@
+# Carregado só com infra/docker-compose.alertas-ms.yml: sem o MS, estas regras disparariam sempre.
 groups:
   - name: flowsla-ms-notificacoes
     interval: 15s
@@ -8,6 +9,42 @@ groups:
         keep_firing_for: 30s
         labels:
           job: ms-notificacoes
+          severity: critical
         annotations:
           summary: Nenhuma réplica saudável do ms-notificacoes
           description: Confira a descoberta DNS e a saúde das réplicas no Prometheus.
+
+      # Com o circuito SMTP aberto, o MS pausa o consumidor de email de propósito; CircuitoSmtpAberto explica a causa.
+      - alert: FilasNotificacaoSemConsumidor
+        expr: rabbitmq_detailed_queue_consumers{job="rabbitmq",vhost="/",queue=~"notificacoes[.](email|interna)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A fila {{ $labels.queue }} está sem consumidor'
+          description: Confira as réplicas do ms-notificacoes e o estado do circuito SMTP.
+
+      # A sondagem alterna OPEN e HALF_OPEN enquanto o SMTP não volta; por isso a regra olha "fora de CLOSED".
+      - alert: CircuitoSmtpAberto
+        expr: max without (estado) (notificacoes_smtp_circuito_estado{job="ms-notificacoes",estado="CLOSED"}) == 0 and on(instance) notificacoes_smtp_circuito_habilitado{job="ms-notificacoes"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Circuito SMTP aberto há 5 min ({{ $labels.instance }})'
+          description: Os e-mails ficam retidos na fila até o SMTP voltar; confira o servidor SMTP.
+
+      # ponytail: limite fixo de 5 falhas em 10 min; ajuste ao volume real do ambiente.
+      # O contador nasce na primeira falha, já com o valor da rajada, e increase() ignora essa subida:
+      # a série sem amostra de 10 min atrás entra pelo valor inteiro.
+      - alert: FalhasNotificacao
+        expr: |
+          sum by (canal, categoria) (
+            (notificacoes_falhas_total{job="ms-notificacoes"} unless notificacoes_falhas_total{job="ms-notificacoes"} offset 10m)
+            or increase(notificacoes_falhas_total{job="ms-notificacoes"}[10m])
+          ) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Mais de 5 falhas de notificação em 10 min (canal {{ $labels.canal }}, {{ $labels.categoria }})'
+          description: Confira os logs do ms-notificacoes e as DLQs de notificação.

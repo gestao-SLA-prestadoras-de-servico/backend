@@ -44,6 +44,10 @@ services:
     volumes:
       - grafana-dev:/var/lib/grafana
 
+  alertmanager:
+    volumes:
+      - alertmanager-dev:/alertmanager
+
   # Repositório irmão ../../ms-notifications. Host 8082, porque a 8081 do host é do Keycloak.
   ms-notificacoes:
     profiles: [ms] # fora do CI: o contexto de build é outro repositório
@@ -81,3 +85,4 @@ volumes:
   minio-dev:
   prometheus-dev:
   grafana-dev:
+  alertmanager-dev:

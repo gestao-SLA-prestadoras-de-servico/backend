@@ -3,25 +3,94 @@ groups:
     interval: 15s
     rules:
       - alert: AlvoIndisponivel
-        expr: up{job=~"backend|rabbitmq"} == 0
+        expr: up{job=~"backend|rabbitmq|keycloak|minio"} == 0
         for: 1m
         keep_firing_for: 30s
+        labels:
+          severity: critical
         annotations:
           summary: 'Falha na coleta de {{ $labels.job }} ({{ $labels.instance }})'
-          description: Consulte o erro da última coleta na página Targets do Prometheus.
+          description: Consulte o erro da última coleta na página Targets do Prometheus. Erro oauth2 no backend ou no MS aponta para o Keycloak, que usa o mesmo PostgreSQL.
 
       - alert: OutboxAntiga
         expr: outbox_pendente_mais_antigo_idade_seconds{job="backend"} > 300
         for: 2m
         keep_firing_for: 30s
+        labels:
+          severity: critical
         annotations:
           summary: 'Evento pendente há mais de 5 min na outbox ({{ $labels.instance }})'
           description: Confira a saúde da coleta do backend e o publicador da outbox.
+
+      # O backend lê o gauge no banco a cada 15 s, fora da coleta, e publica NaN quando a leitura falha; NaN != NaN só é verdadeiro para NaN.
+      # Com o PostgreSQL inteiro fora, o Keycloak também cai, o scrape falha no token e quem dispara é AlvoIndisponivel.
+      - alert: BackendSemBanco
+        expr: outbox_pendente_mais_antigo_idade_seconds{job="backend"} != outbox_pendente_mais_antigo_idade_seconds{job="backend"}
+        for: 1m
+        keep_firing_for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 'O backend não consegue consultar o banco ({{ $labels.instance }})'
+          description: Confira o PostgreSQL e o pool de conexões (hikaricp) do backend.
+
+      # A rotina roda a cada 15 min (app.chamado.rotina-violacao.cron); três ciclos sem execução indicam que parou.
+      - alert: RotinaViolacaoParada
+        expr: increase(sla_rotina_violacao_seconds_count{job="backend"}[45m]) == 0 and on(instance) (time() - process_start_time_seconds{job="backend"}) > 2700
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'A rotina de violação de SLA não executa há 45 min ({{ $labels.instance }})'
+          description: Confira os logs da RotinaViolacao e o cron app.chamado.rotina-violacao.cron.
+
+      # O contador nasce na primeira falha; a série sem amostra de 1 dia atrás entra pelo valor inteiro.
+      - alert: RetencaoFalhou
+        expr: |
+          (
+            (retencao_falhas_total{job="backend"} unless retencao_falhas_total{job="backend"} offset 1d)
+            or increase(retencao_falhas_total{job="backend"}[1d])
+          ) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Falha na rotina de retenção, passo {{ $labels.passo }}'
+          description: Confira os logs da RotinaRetencao; a falha se repete até o passo concluir.
+
+      - alert: EvidenciasEmFalha
+        expr: delta(evidencias{job="backend",estado="FALHA"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Evidências novas no estado FALHA nos últimos 15 min
+          description: Confira o processamento das evidências e a DLQ evidencias.processamento.dlq.
+
+      - alert: FilaEvidenciasSemConsumidor
+        expr: rabbitmq_detailed_queue_consumers{job="rabbitmq",vhost="/",queue="evidencias.processamento"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A fila evidencias.processamento está sem consumidor
+          description: O consumidor roda no backend; confira o listener e a conexão com o RabbitMQ.
+
+      # Filas de retry seguram mensagens de propósito (TTL) e DLQs têm alerta próprio.
+      # ponytail: limite fixo de 100 mensagens; ajuste ao volume real do ambiente.
+      - alert: FilaAcumulando
+        expr: rabbitmq_detailed_queue_messages_ready{job="rabbitmq",vhost="/",queue!~".+[.]dlq|notificacoes[.]retry[.].+"} > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Mais de 100 mensagens prontas em {{ $labels.queue }} há 10 min'
+          description: O consumo não acompanha a publicação; confira consumidores e erros do serviço.
 
       - alert: MensagemEmDlq
         expr: rabbitmq_detailed_queue_messages{job="rabbitmq",vhost="/",queue=~".+[.]dlq"} >= 1
         for: 1m
         keep_firing_for: 30s
+        labels:
+          severity: warning
         annotations:
           summary: 'Mensagem em {{ $labels.queue }} no vhost {{ $labels.vhost }}'
           description: Confira a saúde da coleta e examine a fila no RabbitMQ Management.

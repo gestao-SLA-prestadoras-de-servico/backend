@@ -1,0 +1,24 @@
+# Grafana instalado no host: copie para /etc/grafana/provisioning/datasources/ (ver plano-testes-manuais 3I).
+# As portas são PROMETHEUS_LOCAL_PORT e ALERTMANAGER_LOCAL_PORT do .env.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:19090
+    editable: false
+    jsonData:
+      manageAlerts: true
+      prometheusType: Prometheus
+
+  - name: Alertmanager
+    uid: alertmanager
+    type: alertmanager
+    access: proxy
+    url: http://127.0.0.1:19093
+    editable: false
+    jsonData:
+      implementation: prometheus
+      handleGrafanaManagedAlerts: false
