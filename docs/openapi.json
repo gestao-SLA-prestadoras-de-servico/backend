@@ -1473,7 +1473,7 @@
     },
     "/api/painel" : {
       "get" : {
-        "description" : "Somente GESTOR. Chamados não finalizados por estado, violações de SLA em andamento, carga por técnico ativo e cumprimento de SLA dos últimos 30 dias.",
+        "description" : "Somente GESTOR. Chamados não finalizados por estado, violações de SLA em andamento, carga por técnico ativo, cumprimento de SLA dos últimos 30 dias e chamados recebidos e resolvidos por dia nos últimos 7 dias.",
         "operationId" : "painel",
         "responses" : {
           "200" : {
@@ -2503,6 +2503,23 @@
           }
         }
       },
+      "AtividadeDia" : {
+        "type" : "object",
+        "properties" : {
+          "data" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "recebidos" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "resolvidos" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "Atribuicao" : {
         "type" : "object",
         "properties" : {
@@ -3415,6 +3432,12 @@
           "aguardandoTriagem" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "atividade" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AtividadeDia"
+            }
           },
           "cargaPorTecnico" : {
             "type" : "array",

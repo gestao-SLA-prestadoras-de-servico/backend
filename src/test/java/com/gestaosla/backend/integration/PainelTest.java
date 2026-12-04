@@ -174,6 +174,38 @@ class PainelTest {
                 .isEqualTo(JsonPath.<Object>read(relatorio, "$.geral"));
     }
 
+    /**
+     * Agora: 03/12/2026 19:00 em Fortaleza (-03:00). Janela: 27/11 a 03/12, por dia local. Resolvido é cada mudança
+     * de estado para RESOLVIDO no histórico.
+     */
+    @Test
+    void shouldCountDailyReceivedAndResolutionsInLocalTimeForLastSevenDays() throws Exception {
+        String antes = painel();
+        UUID cliente = ChamadoTeste.cliente(jdbc);
+        abertoEm(cliente, "2026-12-03T02:30:00Z"); // 02/12 23:30 local: conta em 02/12, não em 03/12
+        abertoEm(cliente, "2026-12-03T12:00:00Z");
+        abertoEm(cliente, "2026-11-27T03:00:00Z"); // 27/11 00:00 local: primeiro instante da janela
+        abertoEm(cliente, "2026-11-27T02:59:59Z"); // 26/11 23:59:59 local: fora
+        UUID reaberto = abertoEm(cliente, "2026-11-28T12:00:00Z");
+        mudancaEstado(reaberto, "EM_ATENDIMENTO", "2026-12-01T12:00:00Z"); // não é resolução
+        mudancaEstado(reaberto, "RESOLVIDO", "2026-12-01T13:00:00Z");
+        mudancaEstado(reaberto, "RESOLVIDO", "2026-12-01T18:00:00Z"); // resolvido de novo após reabertura
+        mudancaEstado(reaberto, "RESOLVIDO", "2026-11-20T12:00:00Z"); // fora da janela
+
+        String depois = painel();
+
+        assertThat(JsonPath.<List<String>>read(depois, "$.atividade[*].data")).containsExactly("2026-11-27",
+                "2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03");
+        assertThat(delta(antes, depois, recebidos("2026-11-27"))).isEqualTo(1);
+        assertThat(delta(antes, depois, recebidos("2026-11-28"))).isEqualTo(1);
+        assertThat(delta(antes, depois, recebidos("2026-12-02"))).isEqualTo(1);
+        assertThat(delta(antes, depois, recebidos("2026-12-03"))).isEqualTo(1);
+        assertThat(delta(antes, depois, "$.atividade[?(@.data=='2026-12-01')].resolvidos")).isEqualTo(2);
+        long totalAntes = soma(antes, "$.atividade[*].resolvidos");
+        assertThat(soma(depois, "$.atividade[*].resolvidos") - totalAntes).isEqualTo(2);
+        assertThat(soma(depois, "$.atividade[*].recebidos") - soma(antes, "$.atividade[*].recebidos")).isEqualTo(4);
+    }
+
     @Test
     void shouldExposeContractFieldsToManager() throws Exception {
         mvc.perform(get("/api/painel").header(HttpHeaders.AUTHORIZATION, gestor))
@@ -186,7 +218,11 @@ class PainelTest {
                 .andExpect(jsonPath("$.cargaPorTecnico").isArray())
                 .andExpect(jsonPath("$.cumprimento30Dias.inicio").value(AGORA.minus(Duration.ofDays(30)).toString()))
                 .andExpect(jsonPath("$.cumprimento30Dias.fim").value(AGORA.toString()))
-                .andExpect(jsonPath("$.cumprimento30Dias.relogios").isArray());
+                .andExpect(jsonPath("$.cumprimento30Dias.relogios").isArray())
+                .andExpect(jsonPath("$.atividade.length()").value(7))
+                .andExpect(jsonPath("$.atividade[6].data").value("2026-12-03"))
+                .andExpect(jsonPath("$.atividade[0].recebidos").isNumber())
+                .andExpect(jsonPath("$.atividade[0].resolvidos").isNumber());
     }
 
     private String painel() throws Exception {
@@ -232,6 +268,28 @@ class PainelTest {
 
     private static long delta(String antes, String depois, String caminho) {
         return numero(depois, caminho) - numero(antes, caminho);
+    }
+
+    private static String recebidos(String dia) {
+        return "$.atividade[?(@.data=='" + dia + "')].recebidos";
+    }
+
+    private static long soma(String json, String caminho) {
+        return JsonPath.<List<Number>>read(json, caminho).stream().mapToLong(Number::longValue).sum();
+    }
+
+    private UUID abertoEm(UUID cliente, String instante) {
+        UUID chamado = ChamadoTeste.chamado(jdbc, cliente, "ABERTO", null);
+        jdbc.update("update chamado set aberto_em = ? where id = ?", Timestamp.from(Instant.parse(instante)), chamado);
+        return chamado;
+    }
+
+    private void mudancaEstado(UUID chamado, String para, String instante) {
+        jdbc.update("""
+                insert into chamado_historico (id, chamado_id, evento, ocorrido_em, visivel_cliente, visivel_tecnico, dados)
+                values (?, ?, 'MUDANCA_ESTADO', ?, true, true, cast(? as jsonb))""",
+                UUID.randomUUID(), chamado, Timestamp.from(Instant.parse(instante)),
+                "{\"de\": \"EM_ATENDIMENTO\", \"para\": \"" + para + "\"}");
     }
 
     private UUID tecnico(String nome, boolean ativo) {

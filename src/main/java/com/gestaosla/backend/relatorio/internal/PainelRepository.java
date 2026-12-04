@@ -1,5 +1,9 @@
 package com.gestaosla.backend.relatorio.internal;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +64,40 @@ class PainelRepository {
                 (RowCallbackHandler) rs -> {
                     contagem.put(rs.getString("tipo"), rs.getLong("quantidade"));
                 });
+        return contagem;
+    }
+
+    /** Chamados abertos por dia (no fuso informado), com {@code aberto_em} em [inicio, fim). */
+    Map<LocalDate, Long> contarAberturasPorDia(Instant inicio, Instant fim, ZoneId fuso) {
+        return contarPorDia("""
+                select cast(aberto_em at time zone :fuso as date) as dia, count(*) as quantidade
+                  from chamado
+                 where aberto_em >= :inicio and aberto_em < :fim
+                 group by 1
+                """, inicio, fim, fuso);
+    }
+
+    /**
+     * Resoluções por dia (no fuso informado): cada mudança de estado para RESOLVIDO no histórico, que é imutável.
+     * Chamado reaberto e resolvido de novo conta duas vezes.
+     */
+    Map<LocalDate, Long> contarResolucoesPorDia(Instant inicio, Instant fim, ZoneId fuso) {
+        return contarPorDia("""
+                select cast(ocorrido_em at time zone :fuso as date) as dia, count(*) as quantidade
+                  from chamado_historico
+                 where evento = 'MUDANCA_ESTADO' and dados ->> 'para' = 'RESOLVIDO'
+                   and ocorrido_em >= :inicio and ocorrido_em < :fim
+                 group by 1
+                """, inicio, fim, fuso);
+    }
+
+    private Map<LocalDate, Long> contarPorDia(String sql, Instant inicio, Instant fim, ZoneId fuso) {
+        var params = new MapSqlParameterSource().addValue("inicio", inicio.atOffset(ZoneOffset.UTC))
+                .addValue("fim", fim.atOffset(ZoneOffset.UTC)).addValue("fuso", fuso.getId());
+        Map<LocalDate, Long> contagem = new HashMap<>();
+        jdbc.query(sql, params, (RowCallbackHandler) rs -> {
+            contagem.put(rs.getObject("dia", LocalDate.class), rs.getLong("quantidade"));
+        });
         return contagem;
     }
 }

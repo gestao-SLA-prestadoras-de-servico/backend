@@ -3,6 +3,8 @@ package com.gestaosla.backend.relatorio.internal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import com.gestaosla.backend.sla.api.TipoRelogio;
 class PainelService {
 
     private static final Duration JANELA_CUMPRIMENTO = Duration.ofDays(30);
+    private static final int DIAS_ATIVIDADE = 7;
     // Não finais, na ordem do enum: ABERTO, ATRIBUIDO, EM_ATENDIMENTO, RESOLVIDO.
     private static final List<EstadoChamado> NAO_FINAIS = Arrays.stream(EstadoChamado.values())
             .filter(estado -> !estado.finalizado()).toList();
@@ -57,7 +60,21 @@ class PainelService {
                 porEstado.getOrDefault(EstadoChamado.ABERTO.name(), 0L),
                 tecnicos.listarAtivos().stream().map(t -> new CargaTecnico(t.sub(), t.nome(),
                         chamadosDoTecnico.contarNaoFinalizados(t.sub()))).toList(),
-                cumprimento(agora));
+                cumprimento(agora), atividade(agora));
+    }
+
+    /** Últimos 7 dias até hoje, no fuso da aplicação; dia sem movimento vem com zero. */
+    private List<AtividadeDia> atividade(Instant agora) {
+        ZoneId fuso = clock.getZone();
+        LocalDate hoje = LocalDate.ofInstant(agora, fuso);
+        LocalDate primeiro = hoje.minusDays(DIAS_ATIVIDADE - 1);
+        Instant inicio = primeiro.atStartOfDay(fuso).toInstant();
+        Instant fim = hoje.plusDays(1).atStartOfDay(fuso).toInstant();
+        Map<LocalDate, Long> recebidos = repository.contarAberturasPorDia(inicio, fim, fuso);
+        Map<LocalDate, Long> resolvidos = repository.contarResolucoesPorDia(inicio, fim, fuso);
+        return primeiro.datesUntil(hoje.plusDays(1))
+                .map(dia -> new AtividadeDia(dia, recebidos.getOrDefault(dia, 0L), resolvidos.getOrDefault(dia, 0L)))
+                .toList();
     }
 
     private Cumprimento30Dias cumprimento(Instant fim) {
@@ -66,7 +83,11 @@ class PainelService {
     }
 
     record PainelResposta(Instant geradoEm, Violacoes violacoes, List<ContagemEstado> porEstado, long aguardandoTriagem,
-            List<CargaTecnico> cargaPorTecnico, Cumprimento30Dias cumprimento30Dias) {
+            List<CargaTecnico> cargaPorTecnico, Cumprimento30Dias cumprimento30Dias, List<AtividadeDia> atividade) {
+    }
+
+    /** Chamados abertos (recebidos) e resoluções do técnico no dia. */
+    record AtividadeDia(LocalDate data, long recebidos, long resolvidos) {
     }
 
     record Violacoes(long chamados, List<ViolacaoRelogio> porRelogio) {

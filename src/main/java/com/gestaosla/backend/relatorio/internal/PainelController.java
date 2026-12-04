@@ -22,7 +22,8 @@ class PainelController {
     @GetMapping
     @PreAuthorize("hasRole('GESTOR')")
     @Operation(summary = "Consultar painel do gestor", description = "Somente GESTOR. Chamados não finalizados por estado, "
-            + "violações de SLA em andamento, carga por técnico ativo e cumprimento de SLA dos últimos 30 dias.")
+            + "violações de SLA em andamento, carga por técnico ativo, cumprimento de SLA dos últimos 30 dias e chamados "
+            + "recebidos e resolvidos por dia nos últimos 7 dias.")
     PainelService.PainelResposta painel() {
         return service.gerar();
     }

@@ -16,6 +16,7 @@ A tela "Painel" do gestor baixava a fila inteira de chamados para contar no nave
 | `violacoes` só conta chamados não finais com relógio ativo violado | `relogio_sla` junto de `chamado`, com `ativo` e `violado_em is not null` e estado não final; `chamados` usa `count(distinct chamado_id)` e `porRelogio` traz sempre os 3 tipos. |
 | `cargaPorTecnico` com os mesmos números de `GET /api/tecnicos` | Técnicos ativos vêm da nova porta `identidade.api.TecnicosAtivosConsulta`; a contagem usa a mesma porta de `GET /api/tecnicos` (`ChamadosDoTecnico.contarNaoFinalizados`). |
 | `cumprimento30Dias` bate com o relatório do mesmo intervalo | Chama `RelatorioSlaService.gerar(agora − 30 dias, agora, null, null)` e usa `geral()`; `agora` vem do `Clock` injetado. |
+| `atividade`: chamados recebidos e resolvidos por dia nos últimos 7 dias, para o gráfico do painel | `PainelService` monta os 7 dias até hoje no fuso do `Clock` (`app.fuso-horario`), com zero nos dias sem movimento; `PainelRepository` conta `aberto_em` em `chamado` e as mudanças de estado para RESOLVIDO em `chamado_historico`, agrupando pelo dia local. |
 | Contagens por SQL agregado, sem carregar entidades | `PainelRepository` com `NamedParameterJdbcTemplate`, como `RelatorioSlaRepository`. |
 | Números conferidos nos testes | `PainelTest` compara o painel com `/api/chamados/contagem`, `/api/tecnicos` e `/api/relatorios/sla`. |
 
@@ -38,6 +39,9 @@ A tela "Painel" do gestor baixava a fila inteira de chamados para contar no nave
 | Violação | `violado_em is not null` | A V10 grava `violado_em` igual a `vence_em` na detecção (RN-67). |
 | Cumprimento | Apenas `geral()` do relatório | Evita reescrever a regra do percentual; só aparecem os relógios que têm apuração na janela. |
 | Sem migração | Nenhum índice novo | `chamado_estado_idx` e `relogio_sla_ativo_uk` atendem as consultas. |
+| Resolvidos no gráfico | Cada `MUDANCA_ESTADO` com `dados ->> 'para' = 'RESOLVIDO'` no histórico | O histórico é imutável: os dias passados não mudam. O `resolvido_em` do chamado é zerado na reabertura. Chamado reaberto e resolvido de novo conta duas vezes. |
+| Janela do gráfico | 7 dias fechados no dia local, de 00:00 de 6 dias atrás até o fim de hoje | Mesma janela que o gráfico do front já desenhava; o dia é o do fuso da aplicação, não UTC. |
+| Sem índice para o gráfico | Nenhum índice novo em `chamado.aberto_em` ou `chamado_historico.ocorrido_em` | Volume atual pequeno; criar índice se a consulta pesar. |
 | Nome do arquivo de teste | `PainelTest` em `integration/` | O CI só roda `unit/` e `integration/`. |
 
 ## Como verificar
