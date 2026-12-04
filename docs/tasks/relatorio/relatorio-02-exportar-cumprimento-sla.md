@@ -48,3 +48,7 @@ Ver `docs/testes/relatorio/relatorio-02-exportar-cumprimento-sla.md`.
 ## Ajuste: CORS expõe `Content-Disposition`
 
 O front lê o nome do arquivo do `Content-Disposition`, mas roda em outra origem. O CORS (`SegurancaConfig`) passou a expor esse cabeçalho; sem isso o download saía sem o período no nome.
+
+## Ajuste: percentual do PDF em pt-BR
+
+O PDF escrevia o percentual com ponto (`100.00%`), enquanto a tela e o CSV usam vírgula. Passou a usar vírgula (`100,00%`), como o CSV.

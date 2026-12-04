@@ -32,13 +32,18 @@ class RelatorioSlaRepository {
     }
 
     List<LinhaAgregada> geral(Instant inicio, Instant fim, UUID clienteId, UUID tecnicoSub) {
-        // Com filtro de técnico, RESPOSTA (obrigação do gestor) fica fora do geral, como já fica no porTecnico.
-        String filtroTipo = tecnicoSub == null ? "" : "and tipo <> 'RESPOSTA'";
-        return consultar("null", "null", filtroTipo, "null", "null", inicio, fim, clienteId, tecnicoSub);
+        return consultar("null", "null", semRespostaComFiltroDeTecnico(tecnicoSub), "null", "null", inicio, fim,
+                clienteId, tecnicoSub);
     }
 
     List<LinhaAgregada> porCliente(Instant inicio, Instant fim, UUID clienteId, UUID tecnicoSub) {
-        return consultar("cliente_id", "null", "", "cliente_id", "null", inicio, fim, clienteId, tecnicoSub);
+        return consultar("cliente_id", "null", semRespostaComFiltroDeTecnico(tecnicoSub), "cliente_id", "null", inicio,
+                fim, clienteId, tecnicoSub);
+    }
+
+    /** Com filtro de técnico, RESPOSTA (obrigação do gestor) fica fora do geral e do porCliente, como no porTecnico. */
+    private static String semRespostaComFiltroDeTecnico(UUID tecnicoSub) {
+        return tecnicoSub == null ? "" : "and tipo <> 'RESPOSTA'";
     }
 
     List<LinhaAgregada> porTecnico(Instant inicio, Instant fim, UUID clienteId, UUID tecnicoSub) {

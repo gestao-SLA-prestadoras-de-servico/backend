@@ -29,3 +29,9 @@ O front (`localhost:4200`) e a API (`localhost:8080`) são origens diferentes. S
 | Teste pega o erro | `shouldExportCsvWithExcelEncodingAndSameFilteredNumbersAsScreen` com `Origin`, rodado sem a linha do `setExposedHeaders` | Falha em `Access-Control-Expose-Headers`; com a linha, passa | ✅ |
 | Ambiente dev, gestor, Playwright (Chrome) | Relatórios → novembro de 2026 → Exportar CSV/PDF, com e sem filtro de técnico | Arquivos `relatorio-sla_2026-11-01_a_2026-11-30.csv/.pdf`; tela, JSON, CSV e PDF com os mesmos números; CSV com BOM UTF-8, `;` e vírgula decimal; com filtro de técnico, sem RESPOSTA no geral | ✅ |
 | Abertura no Excel pt-BR | Não executada (sem Excel no ambiente); conferidos apenas os bytes do arquivo | — | ⏳ |
+
+## Percentual do PDF em pt-BR
+
+| Verificação | Como | Resultado | Status |
+| --- | --- | --- | --- |
+| Teste pega o erro | `shouldExportPdfWithFiltersGenerationAndAllReportSections` exige `100,00%` e rejeita `100.00%`; rodado sem a correção | Falha com `could not find: ["100,00%"]`; com a correção, passa | ✅ |

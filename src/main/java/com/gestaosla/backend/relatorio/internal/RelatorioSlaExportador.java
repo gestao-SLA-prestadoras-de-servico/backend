@@ -169,7 +169,7 @@ class RelatorioSlaExportador {
     private void metricas(PdfPTable tabela, Metricas m, Font fonte) {
         celula(tabela, Long.toString(m.cumpridos()), fonte);
         celula(tabela, Long.toString(m.violados()), fonte);
-        celula(tabela, m.percentual().toPlainString() + "%", fonte);
+        celula(tabela, m.percentual().toPlainString().replace('.', ',') + "%", fonte);
     }
 
     private void celula(PdfPTable tabela, String valor, Font fonte) {

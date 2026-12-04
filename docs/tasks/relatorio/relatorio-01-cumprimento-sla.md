@@ -28,7 +28,7 @@ O gestor precisa acompanhar o cumprimento dos SLAs por período, cliente e técn
 | Tema | Decisão | Motivo |
 | --- | --- | --- |
 | Data do filtro | `congelada_em`, início e fim inclusivos | Corresponde à fotografia persistida e evita recalcular histórico. |
-| Filtro de técnico | Aplica-se às agregações geral e por cliente também | Mantém os filtros coerentes em todo o relatório; resposta continua fora da quebra por técnico. Ajuste posterior: com `tecnicoSub` preenchido, o bloco `geral` também exclui `RESPOSTA` (obrigação do gestor), em JSON, CSV e PDF. Sem filtro de técnico, nada muda. |
+| Filtro de técnico | Aplica-se às agregações geral e por cliente também | Mantém os filtros coerentes em todo o relatório; resposta continua fora da quebra por técnico. Ajuste posterior: com `tecnicoSub` preenchido, os blocos `geral` e `porCliente` também excluem `RESPOSTA` (obrigação do gestor), em JSON, CSV e PDF, para os números do mesmo relatório seguirem uma regra só. Sem filtro de técnico, nada muda. |
 | Apuração sem técnico | `tecnico_sub` nulo forma um grupo próprio em `porTecnico`, com `tecnicoSub: null` e `nome: "Sem técnico"` | Ajuste posterior: o CSV usa "Sem técnico" e UUID vazio; o PDF mostra "Sem técnico" sem a linha "UUID: null". |
 | Percentual | Duas casas decimais; denominador zero retorna 0 | Fórmula: cumpridos / (cumpridos + violados) × 100. |
 | Nenhum resultado | HTTP 200, coleções vazias e mensagem neutra | Comunica ausência de dados sem tratar como falha. |

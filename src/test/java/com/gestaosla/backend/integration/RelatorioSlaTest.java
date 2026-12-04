@@ -159,7 +159,7 @@ class RelatorioSlaTest {
             String texto = new PdfTextExtractor(leitor).getTextFromPage(1);
             assertThat(texto).contains("Relatório de cumprimento de SLA", "Chamados encerrados no período:", "Cliente: Relatório",
                     cliente.toString(), "Técnico: Ana Técnica", tecnico.toString(), "Gerado em:", "Resultado geral", "Por cliente", "Por técnico",
-                    "CAMPO", "100.00%", "Cumpridos", "Violados");
+                    "CAMPO", "100,00%", "Cumpridos", "Violados").doesNotContain("100.00%");
         }
     }
 
@@ -242,7 +242,7 @@ class RelatorioSlaTest {
     }
 
     @Test
-    void shouldLeaveRespostaOutOfGeneralWhenFilteringByTechnicianInJsonAndCsv() throws Exception {
+    void shouldLeaveRespostaOutOfGeneralAndClientsWhenFilteringByTechnicianInJsonAndCsv() throws Exception {
         Instant congelada = instanteUnico();
         UUID cliente = cliente();
         UUID tecnico = tecnico("Ana Técnica");
@@ -254,15 +254,19 @@ class RelatorioSlaTest {
                         .header(HttpHeaders.AUTHORIZATION, gestor))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.geral[?(@.tipo == 'RESPOSTA')]").isEmpty())
-                .andExpect(jsonPath("$.geral[*].tipo").value(containsInAnyOrder("CAMPO", "RESOLUCAO")));
+                .andExpect(jsonPath("$.geral[*].tipo").value(containsInAnyOrder("CAMPO", "RESOLUCAO")))
+                .andExpect(jsonPath("$.porCliente[0].relogios[*].tipo").value(containsInAnyOrder("CAMPO", "RESOLUCAO")));
         String csv = mvc.perform(get("/api/relatorios/sla.csv").param("inicio", congelada.toString())
                         .param("fim", congelada.toString()).param("clienteId", cliente.toString())
                         .param("tecnicoSub", tecnico.toString()).header(HttpHeaders.AUTHORIZATION, gestor))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(csv).contains("geral;;;;;CAMPO;1;0;100,00").doesNotContain("geral;;;;;RESPOSTA");
+        assertThat(csv).contains("geral;;;;;CAMPO;1;0;100,00").doesNotContain("geral;;;;;RESPOSTA")
+                .doesNotContain(";RESPOSTA;");
 
         // Sem filtro de técnico, nada muda: RESPOSTA continua no geral.
-        assertThat(relatorio.gerar(congelada, congelada, cliente, null).geral()).extracting("tipo")
+        var semFiltro = relatorio.gerar(congelada, congelada, cliente, null);
+        assertThat(semFiltro.geral()).extracting("tipo").containsExactlyInAnyOrder("RESPOSTA", "CAMPO", "RESOLUCAO");
+        assertThat(semFiltro.porCliente().get(0).relogios()).extracting("tipo")
                 .containsExactlyInAnyOrder("RESPOSTA", "CAMPO", "RESOLUCAO");
     }
 
