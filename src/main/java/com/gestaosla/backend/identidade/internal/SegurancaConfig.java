@@ -84,6 +84,8 @@ class SegurancaConfig {
         config.setAllowedOrigins(List.of(origem));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        // Sem isto o navegador não lê o nome do arquivo das exportações (front e API em origens diferentes).
+        config.setExposedHeaders(List.of("Content-Disposition"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;

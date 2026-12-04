@@ -1471,6 +1471,35 @@
         "tags" : [ "Cadastro" ]
       }
     },
+    "/api/painel" : {
+      "get" : {
+        "description" : "Somente GESTOR. Chamados não finalizados por estado, violações de SLA em andamento, carga por técnico ativo, cumprimento de SLA dos últimos 30 dias e chamados recebidos e resolvidos por dia nos últimos 7 dias.",
+        "operationId" : "painel",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PainelResposta"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Consultar painel do gestor",
+        "tags" : [ "Painel" ]
+      }
+    },
     "/api/politicas" : {
       "get" : {
         "description" : "Somente GESTOR. Paginado, com a versão atual de cada uma.",
@@ -1692,6 +1721,200 @@
         },
         "summary" : "Criar nova versão da política",
         "tags" : [ "Cadastro" ]
+      }
+    },
+    "/api/relatorios/sla" : {
+      "get" : {
+        "operationId" : "sla",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "inicio",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fim",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tecnicoSub",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RelatorioSlaResposta"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Consultar relatório gerencial de cumprimento de SLA",
+        "tags" : [ "Relatórios" ]
+      }
+    },
+    "/api/relatorios/sla.csv" : {
+      "get" : {
+        "operationId" : "csv",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "inicio",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fim",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tecnicoSub",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/csv" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Exportar relatório gerencial de cumprimento de SLA em CSV",
+        "tags" : [ "Relatórios" ]
+      }
+    },
+    "/api/relatorios/sla.pdf" : {
+      "get" : {
+        "operationId" : "pdf",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "inicio",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "fim",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "clienteId",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tecnicoSub",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/pdf" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "byte"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Exportar relatório gerencial de cumprimento de SLA em PDF",
+        "tags" : [ "Relatórios" ]
       }
     },
     "/api/tecnicos" : {
@@ -2280,6 +2503,23 @@
           }
         }
       },
+      "AtividadeDia" : {
+        "type" : "object",
+        "properties" : {
+          "data" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "recebidos" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "resolvidos" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "Atribuicao" : {
         "type" : "object",
         "properties" : {
@@ -2304,6 +2544,22 @@
           }
         },
         "required" : [ "motivo" ]
+      },
+      "CargaTecnico" : {
+        "type" : "object",
+        "properties" : {
+          "chamadosNaoFinalizados" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "nome" : {
+            "type" : "string"
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
       },
       "ChamadoCliente" : {
         "type" : "object",
@@ -2611,6 +2867,19 @@
           }
         }
       },
+      "ContagemEstado" : {
+        "type" : "object",
+        "properties" : {
+          "estado" : {
+            "type" : "string",
+            "enum" : [ "ABERTO", "ATRIBUIDO", "EM_ATENDIMENTO", "RESOLVIDO", "ENCERRADO", "CANCELADO" ]
+          },
+          "quantidade" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
       "ContratoResponse" : {
         "type" : "object",
         "properties" : {
@@ -2636,6 +2905,25 @@
           "politicaId" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }
+      },
+      "Cumprimento30Dias" : {
+        "type" : "object",
+        "properties" : {
+          "fim" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "inicio" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioMetricas"
+            }
           }
         }
       },
@@ -2860,6 +3148,42 @@
           }
         }
       },
+      "GrupoCliente" : {
+        "type" : "object",
+        "properties" : {
+          "clienteId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "razaoSocial" : {
+            "type" : "string"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioMetricas"
+            }
+          }
+        }
+      },
+      "GrupoTecnico" : {
+        "type" : "object",
+        "properties" : {
+          "nome" : {
+            "type" : "string"
+          },
+          "relogios" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioMetricas"
+            }
+          },
+          "tecnicoSub" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }
+      },
       "Inativacao" : {
         "type" : "object",
         "properties" : {
@@ -2932,6 +3256,22 @@
           "id" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }
+      },
+      "Metricas" : {
+        "type" : "object",
+        "properties" : {
+          "cumpridos" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "percentual" : {
+            "type" : "number"
+          },
+          "violados" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },
@@ -3086,6 +3426,43 @@
         },
         "required" : [ "content", "page" ]
       },
+      "PainelResposta" : {
+        "type" : "object",
+        "properties" : {
+          "aguardandoTriagem" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "atividade" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AtividadeDia"
+            }
+          },
+          "cargaPorTecnico" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CargaTecnico"
+            }
+          },
+          "cumprimento30Dias" : {
+            "$ref" : "#/components/schemas/Cumprimento30Dias"
+          },
+          "geradoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "porEstado" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ContagemEstado"
+            }
+          },
+          "violacoes" : {
+            "$ref" : "#/components/schemas/Violacoes"
+          }
+        }
+      },
       "PoliticaResponse" : {
         "type" : "object",
         "properties" : {
@@ -3207,6 +3584,32 @@
         },
         "required" : [ "justificativa", "version" ]
       },
+      "RelatorioSlaResposta" : {
+        "type" : "object",
+        "properties" : {
+          "geral" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RelogioMetricas"
+            }
+          },
+          "mensagemSemResultados" : {
+            "type" : "string"
+          },
+          "porCliente" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GrupoCliente"
+            }
+          },
+          "porTecnico" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GrupoTecnico"
+            }
+          }
+        }
+      },
       "Relogio" : {
         "type" : "object",
         "properties" : {
@@ -3236,6 +3639,17 @@
           },
           "violouEmCicloAnterior" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "RelogioMetricas" : {
+        "type" : "object",
+        "properties" : {
+          "metricas" : {
+            "$ref" : "#/components/schemas/Metricas"
+          },
+          "tipo" : {
+            "type" : "string"
           }
         }
       },
@@ -3428,6 +3842,33 @@
           }
         },
         "required" : [ "politicaId" ]
+      },
+      "ViolacaoRelogio" : {
+        "type" : "object",
+        "properties" : {
+          "quantidade" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "tipo" : {
+            "type" : "string"
+          }
+        }
+      },
+      "Violacoes" : {
+        "type" : "object",
+        "properties" : {
+          "chamados" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "porRelogio" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ViolacaoRelogio"
+            }
+          }
+        }
       }
     },
     "securitySchemes" : {
