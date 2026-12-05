@@ -10,6 +10,7 @@ A suíte usa Java 21, Docker e Maven. O OpenAPI alimenta o frontend e os JSON Sc
 | Preservar testes de infraestrutura | MinIO e RabbitMQ continuam compartilhados, Keycloak e Mailpit são usados pelas integrações da Admin API e a execução JUnit continua em série. |
 | Consolidar papéis e validações | `AcessoPorRotaTest` verifica as rotas exclusivas. `AutorizacaoTest` cobre o token e CORS. |
 | Comparar contratos sem editar o checkout | `OpenApiContratoTest` e `SchemaNotificacaoTest` escrevem a saída em `target/contratos-gerados/`. As integrações verificam os payloads efetivamente persistidos. |
+| Validar a combinação dos três repositórios no PR | O workflow integrado usa o token padrão de Actions para os checkouts públicos. A credencial de leitura de um GitHub App é usada quando `E2E_APP_ID` está configurada. |
 
 ## Decisões
 
