@@ -4,8 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.File;
-import java.time.Duration;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -18,13 +16,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
-import org.testcontainers.containers.BindMode;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.Network;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.gestaosla.backend.KeycloakAdminTeste;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.gestaosla.backend.identidade.api.KeycloakAdminClient;
 import com.gestaosla.backend.identidade.api.NovoUsuarioKeycloak;
@@ -36,44 +29,14 @@ import com.gestaosla.backend.shared.api.RecursoNaoEncontradoException;
  * Admin API contra o Keycloak real, com o mesmo realm-flowsla.json do compose e o Mailpit como SMTP.
  * Cada teste cria a própria conta, sem depender da ordem.
  */
-@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 class KeycloakAdminClientIntegrationTest {
 
-    private static final String SEGREDO = "s3gredo-teste";
-    private static final Network rede = Network.newNetwork();
-
-    @Container
-    private static final GenericContainer<?> mailpit = new GenericContainer<>("axllent/mailpit:v1.27")
-            .withNetwork(rede)
-            .withNetworkAliases("mailpit")
-            .withExposedPorts(8025);
-
-    @Container
-    private static final GenericContainer<?> keycloak = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
-            .withNetwork(rede)
-            .withCommand("start-dev", "--import-realm")
-            .withEnv("KEYCLOAK_ADMIN_CLIENT_SECRET", SEGREDO)
-            .withEnv("KEYCLOAK_METRICS_CLIENT_SECRET", "metricas-teste")
-            .withEnv("KEYCLOAK_GESTOR_PASSWORD", "gestor-teste")
-            .withEnv("FRONTEND_URL", "http://localhost:5173")
-            .withEnv("SWAGGER_URL", "http://localhost:8080")
-            .withEnv("SMTP_HOST", "mailpit")
-            .withEnv("SMTP_PORT", "1025")
-            .withFileSystemBind(new File("infra/keycloak/realm-flowsla.json").getAbsolutePath(),
-                    "/opt/keycloak/data/import/realm-flowsla.json", BindMode.READ_ONLY)
-            .withExposedPorts(8080)
-            .waitingFor(Wait.forHttp("/realms/flowsla/.well-known/openid-configuration").forStatusCode(200))
-            .withStartupTimeout(Duration.ofMinutes(3))
-            .dependsOn(mailpit);
-
     @DynamicPropertySource
     static void apontarParaKeycloak(DynamicPropertyRegistry registro) {
-        registro.add("app.keycloak.admin.server-url", KeycloakAdminClientIntegrationTest::urlKeycloak);
-        registro.add("app.keycloak.admin.client-secret", () -> SEGREDO);
-        registro.add("app.keycloak.admin.read-timeout", () -> "5s");
+        KeycloakAdminTeste.registrar(registro);
     }
 
     @Autowired
@@ -148,7 +111,7 @@ class KeycloakAdminClientIntegrationTest {
 
         keycloakAdmin.enviarDefinicaoSenha(sub);
 
-        String caixa = RestClient.create("http://" + mailpit.getHost() + ":" + mailpit.getMappedPort(8025))
+        String caixa = RestClient.create(KeycloakAdminTeste.urlMailpit())
                 .get().uri("/api/v1/search?query=to:{email}", username + "@flowsla.local").retrieve().body(String.class);
         assertThat(caixa).contains("\"messages_count\":1");
     }
@@ -194,16 +157,12 @@ class KeycloakAdminClientIntegrationTest {
         return "teste-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static String urlKeycloak() {
-        return "http://" + keycloak.getHost() + ":" + keycloak.getMappedPort(8080);
-    }
-
     // Consulta direta à Admin API, com a mesma conta de serviço, para conferir o efeito no Keycloak.
     private static String admin(String caminho) {
-        RestClient http = RestClient.create(urlKeycloak());
+        RestClient http = RestClient.create(KeycloakAdminTeste.urlKeycloak());
         String token = http.post().uri("/realms/flowsla/protocol/openid-connect/token")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body("grant_type=client_credentials&client_id=app-principal-admin&client_secret=" + SEGREDO)
+                .body("grant_type=client_credentials&client_id=app-principal-admin&client_secret=" + KeycloakAdminTeste.SEGREDO)
                 .retrieve().body(String.class)
                 .replaceAll(".*\"access_token\":\"([^\"]+)\".*", "$1");
         return http.get().uri(caminho).header("Authorization", "Bearer " + token).retrieve().body(String.class);

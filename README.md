@@ -93,7 +93,7 @@ CORS: só a origem `FRONTEND_URL`. Nos testes, `TokenTeste` assina tokens que pa
 
 ## Documentação da API (OpenAPI)
 
-- **Contrato versionado:** `docs/openapi.json`, gerado do código pelo `OpenApiContratoTest` (`make integration-test`). Se um endpoint mudar, o teste reescreve o arquivo e falha: confira o diff e commite junto. O frontend gera o cliente HTTP a partir desse arquivo.
+- **Contrato versionado:** `docs/openapi.json`, gerado do código pelo `OpenApiContratoTest` (`make integration-test`). Se um endpoint mudar, compare a saída em `target/contratos-gerados/` e rode `make regenerar-contratos` para atualizar os arquivos versionados. O frontend gera o cliente HTTP a partir desse arquivo.
 - **Swagger UI (só dev, `API_DOCS_ENABLED=true`):** http://localhost:8080/swagger-ui.html. Em **Authorize**, o login abre o Keycloak (client `flowsla-swagger`, Authorization Code + PKCE); entre com `gestor`.
 - **Novo endpoint:** `@Tag(name = "<Módulo>")` no controller, `@Operation(summary = ...)` no método e `@ApiResponse(responseCode = "404", ref = RespostasErro.NAO_ENCONTRADO)` para os erros específicos. 400, 401, 403 e 500 entram sozinhos.
 
@@ -150,7 +150,7 @@ outbox.registrar(new EventoNotificacao.Atribuicao(new Chamado(chamado.getId(), c
 outbox.registrar(new EventoNotificacao.Violacao(..., destinatarios.internos(subs), Relogio.RESOLUCAO), eventoId);
 ```
 
-O tipo define o canal (routing key `interna` ou `email`). Os JSON Schemas de cada tipo ficam em `contratos/notificacoes/`, compartilhados com o ms-notificacoes. São gerados dos records pelo `ContratoNotificacaoTest`, que os reescreve e falha quando o record muda: confira o diff e combine a mudança com a equipe do ms-notificacoes antes de commitar.
+O tipo define o canal (routing key `interna` ou `email`). Os JSON Schemas de cada tipo ficam em `contratos/notificacoes/`, compartilhados com o ms-notificacoes. O `SchemaNotificacaoTest` gera os schemas dos records em `target/contratos-gerados/` e verifica os arquivos versionados. Use `make regenerar-contratos` para atualizar o contrato e sincronize com o MS antes de commitar.
 
 ## Topologia do RabbitMQ
 
@@ -458,6 +458,8 @@ make unit-test
 
 ### Testes de integração:
 
+Nas integrações, um PostgreSQL atende a JVM de testes e cada contexto cacheado recebe um banco lógico próprio. Flyway e o datasource usam o mesmo banco e o Hikari aplica o fuso do sistema. O workflow **Medição da suíte de testes** compara o baseline e a versão atual no mesmo runner.
+
 ```bash
 make integration-test
 ```
@@ -476,7 +478,7 @@ Convenções transversais ficam em arquivo próprio em `docs/` (ex.: `docs/conve
 ```bash
 .
 ├── contratos
-│   └── notificacoes # JSON Schemas das mensagens de notificação, gerados pelo ContratoNotificacaoTest
+│   └── notificacoes # JSON Schemas das mensagens de notificação, gerados pelo SchemaNotificacaoTest
 ├── docs # Documentação das tasks do backend
 │   ├── convencoes-banco.md # Padrão de schema e migrações
 │   ├── erros-api.md # Formato dos erros e catálogo de códigos

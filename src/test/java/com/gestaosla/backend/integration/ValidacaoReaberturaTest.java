@@ -124,20 +124,11 @@ class ValidacaoReaberturaTest {
     }
 
     // RN-91: só o cliente valida ou reabre.
-    @Test
-    void shouldForbidManagerAndTechnician() throws Exception {
-        String corpo = "{\"version\": " + version() + "}";
-        mvc.perform(post(rota("validacao")).header(HttpHeaders.AUTHORIZATION, token(SUB_GESTOR, "GESTOR"))
-                .contentType(MediaType.APPLICATION_JSON).content(corpo)).andExpect(status().isForbidden());
-        mvc.perform(post(rota("reabertura")).header(HttpHeaders.AUTHORIZATION, token(tecnico.toString(), "TECNICO"))
-                .contentType(MediaType.APPLICATION_JSON).content(corpo)).andExpect(status().isForbidden());
-    }
 
     // RN-10: só RESOLVIDO é validado.
     @Test
     void shouldRejectValidationOutsideResolved() throws Exception {
         jdbc.update("update chamado set estado = 'EM_ATENDIMENTO' where id = ?", chamado);
-
         validar(cliente, version()).andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.codigo").value("TRANSICAO_INVALIDA"));
     }

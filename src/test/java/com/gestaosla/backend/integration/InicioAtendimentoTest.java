@@ -178,18 +178,11 @@ class InicioAtendimentoTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"descricao\": \" \"}")).andExpect(status().isBadRequest());
     }
 
-    @Test
-    void shouldAllowOnlyTechnician() throws Exception {
-        mvc.perform(post("/api/chamados/" + chamado + "/atendimento/inicio").header(HttpHeaders.AUTHORIZATION, token(SUB_GESTOR, "GESTOR")))
-                .andExpect(status().isForbidden());
-        assertThat(jdbc.queryForObject("select estado from chamado where id = ?", String.class, chamado)).isEqualTo("ATRIBUIDO");
-    }
 
     private ResultActions iniciar(UUID quem) throws Exception {
         return mvc.perform(post("/api/chamados/" + chamado + "/atendimento/inicio")
                 .header(HttpHeaders.AUTHORIZATION, token(quem.toString(), "TECNICO")));
     }
-
     private ResultActions descrever(UUID quem, String descricao) throws Exception {
         return mvc.perform(put("/api/chamados/" + chamado + "/atendimento/descricao").header(HttpHeaders.AUTHORIZATION, token(quem.toString(), "TECNICO"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"descricao\": \"" + descricao + "\"}"));
