@@ -464,6 +464,17 @@ Nas integrações, um PostgreSQL atende a JVM de testes e cada contexto cacheado
 make integration-test
 ```
 
+### Ensaio local de carga
+
+Em um host Linux com Python 3.10+, Docker Compose e o checkout irmão de `ms-notifications`, rode um dos alvos de carga.
+
+```bash
+make load-test-smoke
+make load-test
+```
+
+O smoke verifica um chamado completo. A linha de base executa duas rodadas em stacks novas. Os dois alvos rodam apenas o ensaio de carga, mostram o progresso no terminal e gravam os resultados em `artefatos/carga/`. Ao cancelar com Ctrl+C, aguarde o término da desmontagem do projeto. Para usar outro checkout do MS ou diretório de saída, chame `scripts/carga/executar.py` com o modo `smoke` ou `baseline` e as opções `--ms` ou `--saida`. O [roteiro de execução](docs/plano-testes-manuais.md#9-ensaio-local-de-carga-com-k6) descreve os artefatos e a leitura dos resultados.
+
 ## Documentação por task
 
 Toda task entregue gera dois arquivos em `docs/`, com o mesmo nome, numa pasta por módulo (`<modulo>/<modulo>-<nn>-<descricao>.md`, ex.: `plataforma/plataforma-03-padrao-schema-banco.md`):

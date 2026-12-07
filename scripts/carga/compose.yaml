@@ -1,0 +1,99 @@
+services:
+  backend-app:
+    build:
+      target: production
+    env_file: ${CARGA_ENV_FILE}
+    ports: !override
+      - "127.0.0.1::8080"
+    healthcheck:
+      start_period: 120s
+      interval: 5s
+
+  postgres:
+    volumes:
+      - carga-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER"']
+      start_period: 180s
+
+  rabbitmq-init:
+    volumes: !override
+      - ${CARGA_RABBITMQ_DIR}:/rabbitmq:z
+      - ${CARGA_RABBITMQ_DIR}/generate_definitions.py:/app/generate_definitions.py:ro,z
+  rabbitmq:
+    ports:
+      - "127.0.0.1::15672"
+    volumes: !override
+      - ${CARGA_RABBITMQ_DIR}/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro,z
+      - ${CARGA_RABBITMQ_DIR}/definitions.json:/etc/rabbitmq/definitions.json:ro,z
+      - ${CARGA_RABBITMQ_DIR}/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro,z
+      - carga-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_running"]
+      start_period: 120s
+
+  minio:
+    volumes:
+      - carga-minio:/data
+
+  keycloak:
+    environment:
+      KC_HOSTNAME: http://keycloak:8080
+    ports:
+      - "127.0.0.1::8080"
+    volumes: !override
+      - ${CARGA_REALM_DIR}:/opt/keycloak/data/import:ro,z
+    healthcheck:
+      start_period: 180s
+
+  mailpit:
+    environment:
+      MP_MAX_MESSAGES: "0"
+    ports:
+      - "127.0.0.1::8025"
+
+  ms-notificacoes:
+    build:
+      context: ${CARGA_MS_DIR}
+      args:
+        SKIP_TESTS: "true"
+    environment:
+      SERVER_PORT: 8081
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI}
+      DB_URL: jdbc:postgresql://postgres:5432/notificacoes
+      DB_USERNAME: ${NOTIFICACOES_DB_USER}
+      DB_PASSWORD: ${NOTIFICACOES_DB_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    ports:
+      - "127.0.0.1::8081"
+    healthcheck:
+      start_period: 120s
+      interval: 5s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  k6:
+    image: grafana/k6:1.6.1
+    profiles: [carga]
+    user: ${CARGA_UID_GID}
+    volumes:
+      - ${CARGA_SCRIPTS_DIR}/fluxo.js:/carga/fluxo.js:ro,z
+      - ${CARGA_WORK_DIR}/patamar.json:/entrada/patamar.json:ro,z
+      - ${CARGA_ETAPA_DIR}:/artefatos:z
+
+volumes:
+  carga-postgres:
+  carga-rabbitmq:
+  carga-minio:

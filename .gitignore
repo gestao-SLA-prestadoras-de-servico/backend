@@ -40,3 +40,7 @@ build/
 # infra
 
 /infra/rabbitmq/definitions.json
+
+# Ensaios locais de carga
+/artefatos/carga/
+/scripts/carga/__pycache__/
