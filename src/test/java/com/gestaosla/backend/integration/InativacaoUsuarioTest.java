@@ -17,7 +17,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.File;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -43,12 +42,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.containers.BindMode;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.gestaosla.backend.KeycloakAdminTeste;
 import com.gestaosla.backend.TestcontainersConfiguration;
 import com.gestaosla.backend.identidade.api.ChamadosDoTecnico;
 import com.gestaosla.backend.identidade.api.KeycloakAdminClient;
@@ -58,46 +53,19 @@ import com.gestaosla.backend.shared.api.Ator;
 import com.gestaosla.backend.shared.api.Papel;
 import com.jayway.jsonpath.JsonPath;
 
-import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** POST /api/usuarios/{id}/inativacao contra o Keycloak real. A porta dos chamados é simulada até a [chamado - 13]. */
-@Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 class InativacaoUsuarioTest {
 
-    private static final String SEGREDO = "s3gredo-teste";
     private static final String GESTOR = token(SUB_GESTOR, "GESTOR");
-
-    private static final Logger log =
-    LoggerFactory.getLogger(TestcontainersConfiguration.class);
-
-    @Container
-    private static final GenericContainer<?> keycloak = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
-            .withLogConsumer(new Slf4jLogConsumer(log))
-            .withCommand("start-dev", "--import-realm")
-            .withEnv("KEYCLOAK_ADMIN_CLIENT_SECRET", SEGREDO)
-            .withEnv("KEYCLOAK_METRICS_CLIENT_SECRET", "metricas-teste")
-            .withEnv("KEYCLOAK_GESTOR_PASSWORD", "gestor-teste")
-            .withEnv("FRONTEND_URL", "http://localhost:5173")
-            .withEnv("SWAGGER_URL", "http://localhost:8080")
-            .withEnv("SMTP_HOST", "localhost")
-            .withEnv("SMTP_PORT", "1025")
-            .withFileSystemBind(new File("infra/keycloak/realm-flowsla.json").getAbsolutePath(),
-                    "/opt/keycloak/data/import/realm-flowsla.json", BindMode.READ_ONLY)
-            .withExposedPorts(8080)
-            .waitingFor(Wait.forHttp("/realms/flowsla/.well-known/openid-configuration").forStatusCode(200))
-            .withStartupTimeout(Duration.ofMinutes(3));
 
     @DynamicPropertySource
     static void apontarParaKeycloak(DynamicPropertyRegistry registro) {
-        registro.add("app.keycloak.admin.server-url", () -> "http://" + keycloak.getHost() + ":" + keycloak.getMappedPort(8080));
-        registro.add("app.keycloak.admin.client-secret", () -> SEGREDO);
-        registro.add("app.keycloak.admin.read-timeout", () -> "5s");
+        KeycloakAdminTeste.registrar(registro);
     }
 
     record Conta(String id, UUID sub, String email) {

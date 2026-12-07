@@ -2,17 +2,20 @@ package com.gestaosla.backend.integration;
 
 import static com.gestaosla.backend.TokenTeste.SUB_GESTOR;
 import static com.gestaosla.backend.TokenTeste.token;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -25,10 +28,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.gestaosla.backend.TestcontainersConfiguration;
+import com.gestaosla.backend.shared.api.Papel;
 
 /**
- * As regras de papel por rota (RegrasAcesso de cada módulo) respondem antes da validação do corpo: quem não é gestor
- * recebe 403 mesmo com corpo vazio ou malformado, sem descobrir o formato do request (D1 do teste manual).
+ * As regras de papel por rota (RegrasAcesso de cada módulo) respondem antes da validação do corpo.
+ * Um papel sem acesso recebe 403 mesmo com corpo malformado (D1 do teste manual).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -74,14 +78,32 @@ class AcessoPorRotaTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    @ParameterizedTest
-    @ValueSource(strings = {"TECNICO", "CLIENTE"})
-    void shouldDenyManagerRoutesBeforeValidatingBody(String papel) throws Exception {
-        String tokenSemPapel = token(usuario(papel), papel);
-        for (Rota rota : SO_GESTOR) {
-            for (String corpo : new String[] {"{}", "{"}) {
-                mvc.perform(request(rota.metodo(), rota.caminho()).header(HttpHeaders.AUTHORIZATION, tokenSemPapel)
-                                .contentType(MediaType.APPLICATION_JSON).content(corpo))
+    static Stream<Arguments> rotasRestritas() {
+        List<Rota> soTecnico = List.of(
+                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/atendimento/inicio"),
+                new Rota(HttpMethod.PUT, "/api/chamados/" + ID + "/atendimento/descricao"),
+                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/atendimento/conclusao"),
+                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/evidencias"));
+        List<Rota> soCliente = List.of(
+                new Rota(HttpMethod.GET, "/api/me/contratos"),
+                new Rota(HttpMethod.POST, "/api/chamados"),
+                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/validacao"),
+                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/reabertura"));
+        return Stream.of(Arguments.of(Papel.GESTOR, SO_GESTOR),
+                Arguments.of(Papel.TECNICO, soTecnico), Arguments.of(Papel.CLIENTE, soCliente));
+    }
+
+    @ParameterizedTest(name = "Rotas exclusivas de {0}")
+    @MethodSource("rotasRestritas")
+    void shouldDenyOtherRolesBeforeValidatingBody(Papel permitido, List<Rota> rotas) throws Exception {
+        for (Papel papel : Papel.values()) {
+            if (papel == permitido) {
+                continue;
+            }
+            String credencial = token(usuario(papel.name()), papel.name());
+            for (Rota rota : rotas) {
+                mvc.perform(request(rota.metodo(), rota.caminho()).header(HttpHeaders.AUTHORIZATION, credencial)
+                                .contentType(MediaType.APPLICATION_JSON).content("{"))
                         .andExpect(status().isForbidden())
                         .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
             }
@@ -113,40 +135,10 @@ class AcessoPorRotaTest {
         }
     }
 
-    // Início e descrição do atendimento são só do técnico: gestor e cliente recebem 403 antes de o corpo ser validado.
     @ParameterizedTest
-    @ValueSource(strings = {"GESTOR", "CLIENTE"})
-    void shouldDenyAttendanceRoutesToNonTechniciansBeforeValidatingBody(String papel) throws Exception {
-        String quem = papel.equals("GESTOR") ? token(SUB_GESTOR, "GESTOR") : token(usuario(papel), papel);
-        for (Rota rota : List.of(new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/atendimento/inicio"),
-                new Rota(HttpMethod.PUT, "/api/chamados/" + ID + "/atendimento/descricao"),
-                new Rota(HttpMethod.POST, "/api/chamados/" + ID + "/atendimento/conclusao"))) {
-            mvc.perform(request(rota.metodo(), rota.caminho()).header(HttpHeaders.AUTHORIZATION, quem)
-                            .contentType(MediaType.APPLICATION_JSON).content("{"))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
-        }
-    }
-
-    // Abrir, validar e reabrir são só do cliente: gestor e técnico recebem 403 antes de o corpo ser validado.
-    @ParameterizedTest
-    @ValueSource(strings = {"GESTOR", "TECNICO"})
-    void shouldDenyClientRoutesToNonClientsBeforeValidatingBody(String papel) throws Exception {
-        String quem = papel.equals("GESTOR") ? token(SUB_GESTOR, "GESTOR") : token(usuario(papel), papel);
-        for (String caminho : List.of("/api/chamados", "/api/chamados/" + ID + "/validacao", "/api/chamados/" + ID + "/reabertura")) {
-            for (String corpo : new String[] {"{}", "{"}) {
-                mvc.perform(request(HttpMethod.POST, caminho).header(HttpHeaders.AUTHORIZATION, quem)
-                                .contentType(MediaType.APPLICATION_JSON).content(corpo))
-                        .andExpect(status().isForbidden())
-                        .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
-            }
-        }
-    }
-
-    // A regra do identidade é só para o caminho exato: /me continua aberto a qualquer perfil autenticado.
-    @Test
-    void shouldKeepCurrentUserOpenToAnyProfile() throws Exception {
-        mvc.perform(request(HttpMethod.GET, "/api/usuarios/me").header(HttpHeaders.AUTHORIZATION, token(usuario("TECNICO"), "TECNICO")))
+    @EnumSource(Papel.class)
+    void shouldKeepCurrentUserOpenToAnyProfile(Papel papel) throws Exception {
+        mvc.perform(get("/api/usuarios/me").header(HttpHeaders.AUTHORIZATION, token(usuario(papel.name()), papel.name())))
                 .andExpect(status().isOk());
     }
 
