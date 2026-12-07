@@ -1,0 +1,56 @@
+/* Ajustes que só o HTML do Keycloak precisa; o layout vem de access-shell.css. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('../fonts/manrope-latin-variable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+.flowsla-access {
+  --access-photo: url('../img/acesso-manutencao.webp');
+  --pf-v5-global--FontFamily--text: 'Manrope', Arial, sans-serif;
+  --pf-v5-global--FontFamily--heading: 'Manrope', Arial, sans-serif;
+  --pf-v5-global--primary-color--100: var(--access-accent);
+  --pf-v5-global--link--Color: var(--access-accent);
+  --pf-v5-global--link--Color--hover: var(--access-accent-hover);
+}
+
+#keycloak-bg {
+  background: var(--access-surface, #fff);
+}
+
+/* Header e main viram filhos diretos da grade do .flowsla-access. */
+.flowsla-access__container {
+  display: contents;
+}
+
+#kc-header-wrapper::before {
+  inline-size: var(--access-mark-size);
+  aspect-ratio: 35 / 28;
+  background: url('../img/flowsla-symbol.svg') center / contain no-repeat;
+  content: '';
+}
+
+.flowsla-access .pf-v5-c-form-control {
+  min-block-size: var(--access-control-height);
+  border-radius: 0.5rem;
+}
+
+.flowsla-access .flowsla-access__button {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--access-accent);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--access-accent-hover);
+  border-radius: 999px;
+}
+
+/* Título ocupa a linha toda; o seletor de idioma do PatternFly fica abaixo, se existir. */
+.flowsla-access .pf-v5-c-login__main-header {
+  display: block;
+  padding: 0;
+}
+
+.flowsla-access .pf-v5-c-login__main-body {
+  margin-block-start: 1.75rem;
+  padding-inline: 0;
+  text-align: start;
+}

@@ -1,6 +1,11 @@
 {
   "realm": "flowsla",
   "enabled": true,
+  "displayName": "FLOWSLA",
+  "loginTheme": "flowsla",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["pt-BR"],
+  "defaultLocale": "pt-BR",
   "smtpServer": {
     "host": "${SMTP_HOST}",
     "port": "${SMTP_PORT}",
