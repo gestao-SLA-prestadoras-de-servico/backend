@@ -496,7 +496,8 @@ Convenções transversais ficam em arquivo próprio em `docs/` (ex.: `docs/conve
 ├── .gitignore
 ├── infra # Arquivos relacionados à infraestrutura
 │   ├── keycloak
-│   │   └── realm-flowsla.json # Realm importado na subida (papéis, clients, gestor inicial, SMTP)
+│   │   ├── realm-flowsla.json # Realm importado na subida (papéis, clients, gestor inicial, SMTP, tema de login)
+│   │   └── themes/flowsla # Tema de login FlowSLA; access-shell.css é cópia do frontend
 │   ├── postgres
 │   │   └── init.sql # Bancos e usuários do PostgreSQL compartilhado
 │   ├── grafana # Provisionamento e dashboard; local/ para o Grafana instalado no host
