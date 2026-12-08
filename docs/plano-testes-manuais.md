@@ -1667,6 +1667,26 @@ Logado no Swagger como GESTOR, com a massa da seção 7N:
 
 Se `make` reclamar de permissão no `target/` (parte dele é do root, criada pelo container de dev), rode `sudo chown -R $USER target` uma vez.
 
+## 9. Ensaio local de carga com k6
+
+Em um host Linux dedicado, com Docker local, Docker Compose 2.24.4+ e Python 3.10+, rode a partir do backend. O checkout do `ms-notifications` fica no diretório irmão por padrão.
+
+| Passo | Resultado esperado |
+| --- | --- |
+| `make load-test-smoke` | Um chamado, quatro respostas `201, 200, 200, 200` em ordem, um e-mail de posicionamento e uma notificação interna de atribuição. |
+| `make load-test` | Duas rodadas, cada uma em stack nova. Aquecimento de 30 s a 1 chamado/s, seguido de 60 s por patamar a 1, 2 e 4 chamados/s. |
+| Abra o `resultado.json` e os resultados de cada patamar na pasta impressa pelo executor. | O resultado resume p95 em ms por operação, erros por status, chamados iniciados e concluídos, iterações descartadas e duração da drenagem. |
+| Confira `entregas.json`, `outbox-eventos.jsonl` e `recursos.jsonl`. | Uma entrega de cada tipo por chamado com a respectiva operação aceita. Filas de falha vazias e amostras dos recursos do host e dos containers. |
+| Confira `compose-down.log` e `configuracao.json` de cada rodada. | O log registra a remoção dos recursos de cada projeto. A configuração guarda os parâmetros, os SHAs e os IDs das imagens para repetir a medição. |
+
+O terminal mostra o projeto, a rodada e as etapas da subida à desmontagem. Quando a etapa fica sem saída por 30 s, o executor informa o tempo decorrido. A saída da construção e da subida também fica em `compose-up.log`. Se o Compose indicar um serviço com falha, confira os detalhes em `compose.log` da rodada.
+
+Para verificar o cancelamento, execute `make load-test-smoke`, pressione Ctrl+C durante a subida e aguarde a desmontagem. A saída no shell deve ser 130 e o `resultado.json` deve registrar `cancelada: true`, `sinal: "SIGINT"` e `stackRemovida: true` na rodada. Com `SIGTERM`, a saída do executor é 143. Use o projeto em `configuracao.json` para conferir no Docker que os recursos daquela rodada foram removidos.
+
+`operacoes.jsonl` guarda cada status HTTP com o ID do chamado e da operação. `k6.json` guarda o resumo completo. `entregas.json` relaciona as operações aceitas aos IDs de notificação e registra as sondagens da drenagem. A drenagem é medida da última resposta HTTP até a primeira leitura estável com as entregas presentes e a outbox e as filas de trabalho vazias. A confirmação exige mais um ciclo de estatísticas do broker.
+
+Se `taxaPlanejadaAtingida` for `false`, compare `descartadas` e a ocupação dos VUs no resumo com o uso de CPU, memória, espera por I/O, I/O de blocos e profundidade das filas no `recursos.jsonl`. CPU do host é medida como percentual sobre todos os núcleos lógicos. CPU, memória e I/O de cada container vêm do `docker stats`. Compare as diferenças entre amostras do mesmo dispositivo em `discos`. Cada vetor vem de `/proc/diskstats` após o nome do dispositivo, com setores lidos na terceira posição e setores gravados na sétima. O resultado registra separadamente a vazão planejada e a conclusão das jornadas e entregas observadas.
+
 ## O que este plano não cobre
 
 - **Compensação** (conta removida quando o banco falha) e **e-mail que falha depois do commit:** precisam de falha simulada; estão nos testes automáticos (`CadastroUsuarioTest`).
