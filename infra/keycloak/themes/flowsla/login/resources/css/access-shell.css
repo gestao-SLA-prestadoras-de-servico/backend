@@ -1,0 +1,123 @@
+/* Shared by Angular and the Keycloak login theme. */
+.flowsla-access {
+  --access-ink: #0b2945;
+  --access-muted: #4c5e73;
+  --access-accent: #075fdb;
+  --access-accent-hover: #064fb9;
+  --access-surface: #fff;
+  --access-frame: #f1f5f9;
+  --access-inset: clamp(0.75rem, 1.2vw, 1.25rem);
+  --access-split: 46%;
+  --access-gutter: clamp(1.25rem, 4vw, 3rem);
+  --access-mark-size: clamp(2.75rem, 1.75rem + 2.5vw, 4.5rem);
+  --access-wordmark-size: clamp(1.5rem, 1.25rem + 0.75vw, 2rem);
+  --access-brand-gap: 0.625rem;
+  --access-control-height: clamp(3rem, 2.5rem + 0.75vw, 3.25rem);
+  --access-button-height: 3.25rem;
+  --access-button-font: 1rem;
+
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto 1fr;
+  min-block-size: 100dvh;
+  padding: 2rem 0 3.5rem;
+  color: var(--access-ink);
+  background: var(--access-surface);
+  font-family: 'Manrope', Arial, sans-serif;
+}
+
+.flowsla-access :is(.flowsla-access__header, #kc-header) {
+  display: grid;
+  grid-area: 2 / 1;
+  justify-items: center;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 var(--access-gutter) clamp(1.75rem, 1.5rem + 1vw, 2.5rem);
+}
+
+.flowsla-access :is(.flowsla-access__brand, #kc-header-wrapper) {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--access-brand-gap);
+  color: var(--access-ink);
+  font-size: var(--access-wordmark-size);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.018em;
+}
+
+.flowsla-access__brand img {
+  inline-size: var(--access-mark-size);
+  block-size: auto;
+}
+
+.flowsla-access__brand span {
+  color: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+}
+
+.flowsla-access .flowsla-access__main {
+  grid-area: 3 / 1;
+  justify-self: center;
+  inline-size: min(100% - 2 * var(--access-gutter), 28rem);
+  min-inline-size: 0;
+}
+
+.flowsla-access .flowsla-access__title {
+  margin: 0;
+  color: var(--access-ink);
+  font-size: clamp(1.5rem, 1.25rem + 1vw, 2.125rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.026em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.flowsla-access .flowsla-access__button {
+  min-block-size: var(--access-button-height);
+  background: var(--access-accent);
+  font-size: var(--access-button-font);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.flowsla-access .flowsla-access__button:hover,
+.flowsla-access .flowsla-access__button:disabled {
+  background: var(--access-accent-hover);
+}
+
+@media (min-width: 60rem) {
+  .flowsla-access {
+    grid-template-columns: calc(var(--access-split) - var(--access-inset)) minmax(0, 1fr);
+    padding-inline-start: var(--access-inset);
+    background: var(--access-frame);
+  }
+
+  .flowsla-access::before {
+    position: absolute;
+    inset: var(--access-inset) calc(100% - var(--access-split)) var(--access-inset)
+      var(--access-inset);
+    border-radius: 1.25rem 0 0 1.25rem;
+    background: var(--access-surface);
+    content: '';
+  }
+
+  .flowsla-access :is(.flowsla-access__header, #kc-header, .flowsla-access__main) {
+    z-index: 1;
+  }
+
+  /* Foto de apoio: pseudo-elemento para o Keycloak, que não tem esse elemento no template. */
+  .flowsla-access::after {
+    position: absolute;
+    inset: var(--access-inset) var(--access-inset) var(--access-inset) var(--access-split);
+    content: '';
+    border-radius: 0 1.25rem 1.25rem 0;
+    background: #c5d1e0 var(--access-photo) 18% center / cover no-repeat;
+  }
+}

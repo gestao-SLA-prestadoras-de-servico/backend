@@ -17,6 +17,7 @@ import com.gestaosla.backend.sla.api.RelogioVencido;
 import com.gestaosla.backend.sla.api.RelogiosSla;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -24,13 +25,15 @@ import lombok.RequiredArgsConstructor;
  * estouro (RN-67), e avisa gestores e técnico (RN-39). Chamado RESOLVIDO entra (o relógio de resposta ou de campo pode
  * ainda correr); ENCERRADO e CANCELADO ficam de fora, porque os relógios do cancelado continuam ativos ([chamado - 09]).
  * Lotes com uma transação cada (RN-119). Relógio travado por uma ação do usuário é pulado e volta na passada seguinte.
- * No Prometheus: {@code sla_violacoes_total{relogio}}.
+ * No Prometheus: {@code sla_violacoes_total{relogio}} e {@code sla_rotina_violacao_seconds_count}, que conta as execuções
+ * e alimenta o alerta RotinaViolacaoParada.
  */
 @Component
 @RequiredArgsConstructor
 class RotinaViolacao {
 
     static final int TAMANHO_LOTE = 100;
+    static final String METRICA_EXECUCAO = "sla.rotina.violacao";
 
     private final RelogiosSla relogios;
     private final ChamadoRepository chamados;
@@ -43,9 +46,15 @@ class RotinaViolacao {
     private record Cursor(Instant venceEm, UUID id) {
     }
 
+    // Registrado na subida para a série existir com zero: o alerta também pega a rotina que nunca rodou.
+    @PostConstruct
+    void registrarMetrica() {
+        metricas.timer(METRICA_EXECUCAO);
+    }
+
     @Scheduled(cron = "${app.chamado.rotina-violacao.cron}")
     void executar() {
-        executar(TAMANHO_LOTE);
+        metricas.timer(METRICA_EXECUCAO).record(() -> executar(TAMANHO_LOTE));
     }
 
     void executar(int tamanhoLote) {

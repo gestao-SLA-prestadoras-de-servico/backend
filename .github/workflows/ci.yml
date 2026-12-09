@@ -31,6 +31,8 @@ jobs:
   unit-tests:
     name: Unit Tests
     runs-on: ubuntu-latest
+    env:
+      TZ: UTC
 
     steps:
       - name: Checkout repository
@@ -47,6 +49,8 @@ jobs:
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
+    env:
+      TZ: UTC
 
     steps:
       - name: Checkout repository
@@ -58,4 +62,49 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - run: make integration-test
+      - name: Executar integrações com uma instância de PostgreSQL
+        run: |
+          set -o pipefail
+          mkdir -p target
+          make integration-test | tee target/testes-integracao.log
+          count=$(awk '/Creating container for image: pgvector\/pgvector:pg17/ {total++} END {print total + 0}' target/testes-integracao.log)
+          if [[ "$count" != 1 ]]; then
+            echo "::error::Esperávamos uma inicialização de PostgreSQL por JVM, mas observamos $count."
+            exit 1
+          fi
+      - name: Conferir que os contratos versionados permanecem intactos
+        if: always()
+        run: git diff --exit-code -- docs/openapi.json contratos/notificacoes
+      - name: Publicar resultados de integração e contratos gerados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integracao-backend
+          path: |
+            target/surefire-reports/
+            target/contratos-gerados/
+            target/testes-integracao.log
+
+
+  deploy:
+    name: Deploy na VM da Azure
+    needs: [build, unit-tests, integration-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-flowsla
+      cancel-in-progress: false
+    steps:
+      - name: Atualizar backend na VM
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o BatchMode=yes "$VM_USER@$VM_HOST" backend

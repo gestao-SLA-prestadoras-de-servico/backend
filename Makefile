@@ -56,3 +56,14 @@ unit-test:
 integration-test:
 	./mvnw -Dtest="com/gestaosla/backend/integration/**" test
 
+.PHONY: load-test load-test-smoke
+load-test:
+	./scripts/carga/executar.py baseline
+
+load-test-smoke:
+	./scripts/carga/executar.py smoke
+
+
+.PHONY: regenerar-contratos
+regenerar-contratos:
+	./mvnw -Dtest=OpenApiContratoTest,SchemaNotificacaoTest -Dcontratos.regenerar=true test

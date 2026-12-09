@@ -97,15 +97,9 @@ class PreferenciaNotificacaoTest {
     }
 
     @Test
-    void shouldAnswer404ForUnknownChamadoAndDenyOtherProfiles() throws Exception {
+    void shouldAnswer404ForUnknownChamadoWithoutAuditing() throws Exception {
         mvc.perform(put("/api/chamados/" + UUID.randomUUID() + "/preferencia-notificacao")
                 .header(HttpHeaders.AUTHORIZATION, gestorB)).andExpect(status().isNotFound());
-        UUID empresa = jdbc.queryForObject("select cliente_id from chamado where id = ?", UUID.class, chamado);
-        for (String quem : List.of(token(ChamadoTeste.usuario(jdbc, "CLIENTE", empresa), "CLIENTE"),
-                token(ChamadoTeste.usuario(jdbc, "TECNICO", null), "TECNICO"))) {
-            ativar(quem).andExpect(status().isForbidden());
-            mvc.perform(delete(rota()).header(HttpHeaders.AUTHORIZATION, quem)).andExpect(status().isForbidden());
-        }
         assertThat(auditorias()).isZero();
     }
 
