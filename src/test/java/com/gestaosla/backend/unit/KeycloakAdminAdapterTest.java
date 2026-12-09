@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
@@ -106,6 +107,19 @@ class KeycloakAdminAdapterTest {
                 .isInstanceOf(IdpIndisponivelException.class));
 
         assertThat(chamadas("PUT")).isEqualTo(1);
+    }
+
+    @Test
+    void shouldSendPasswordEmailRedirectingBackToLogin() {
+        AtomicReference<String> consulta = new AtomicReference<>();
+        usuarios(troca -> {
+            consulta.set(URLDecoder.decode(troca.getRequestURI().getRawQuery(), StandardCharsets.UTF_8));
+            responder(troca, 204, "");
+        });
+
+        comCliente(cliente -> cliente.enviarDefinicaoSenha(ID));
+
+        assertThat(consulta.get()).contains("client_id=flowsla-frontend", "redirect_uri=http://localhost:4200/app");
     }
 
     // Cabeçalhos a tempo e corpo atrasado: o read-timeout fecha a resposta no meio da leitura. É Keycloak lento, não

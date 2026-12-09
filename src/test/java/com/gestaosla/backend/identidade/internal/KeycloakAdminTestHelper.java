@@ -42,6 +42,7 @@ public final class KeycloakAdminTestHelper {
                         "app.keycloak.admin.client-secret=s3gredo",
                         "app.keycloak.admin.connect-timeout=" + timeout.toMillis() + "ms",
                         "app.keycloak.admin.read-timeout=" + timeout.toMillis() + "ms",
+                        "app.keycloak.admin.redirect-uri=http://localhost:4200/app",
                         "resilience4j.retry.instances.keycloakAdmin.max-attempts=3",
                         "resilience4j.retry.instances.keycloakAdmin.wait-duration=20ms",
                         "resilience4j.retry.instances.keycloakAdmin.enable-exponential-backoff=true",

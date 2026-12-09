@@ -125,12 +125,15 @@ class KeycloakAdminAdapter implements KeycloakAdminClient {
                 .toBodilessEntity());
     }
 
-    // Sem retry: repetir dispararia um segundo e-mail (RN-138).
+    // Sem retry: repetir dispararia um segundo e-mail (RN-138). Com redirect_uri, a página de "conta atualizada" do
+    // Keycloak mostra o link de volta para o login do frontend.
     @Override
     public void enviarDefinicaoSenha(UUID userId) {
+        String redirect = properties.redirectUri();
+        String caminho = "/admin/realms/{realm}/users/{id}/execute-actions-email?client_id=flowsla-frontend"
+                + (redirect == null || redirect.isBlank() ? "" : "&redirect_uri={redirect}");
         chamar(token -> http.put()
-                .uri("/admin/realms/{realm}/users/{id}/execute-actions-email?client_id=flowsla-frontend",
-                        properties.realm(), userId)
+                .uri(caminho, properties.realm(), userId, redirect)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(List.of("UPDATE_PASSWORD"))
