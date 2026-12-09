@@ -19,6 +19,105 @@
     "name" : "Cadastro"
   } ],
   "paths" : {
+    "/api/auditoria" : {
+      "get" : {
+        "description" : "Somente GESTOR (RN-125). Só leitura. Paginado (`page`, `size`, 20 por página, máximo 100), sempre do registro mais recente ao mais antigo; não aceita `sort`. Filtros opcionais e combináveis: `ator` (sub do usuário), `atorTipo` (`SISTEMA` para as rotinas), `entidade`, `operacao` e o período `de`/`ate`, inclusivos, em data e hora ISO com fuso. `dados` traz o que a operação gravou, sem tradução.",
+        "operationId" : "consultarTrilha",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "ator",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "in" : "query",
+          "name" : "atorTipo",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "USUARIO", "SISTEMA" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "entidade",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CHAMADO", "CONTRATO", "USUARIO", "POLITICA_SLA", "EVIDENCIA", "PREFERENCIA_NOTIFICACAO" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "operacao",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "MUDANCA_ESTADO", "ALTERACAO_PRIORIDADE", "ATRIBUICAO", "REATRIBUICAO", "TRANSFERENCIA_POR_INATIVACAO", "REABERTURA", "ALTERACAO_POLITICA", "ENVIO_EVIDENCIA", "REPROCESSAMENTO", "CANCELAMENTO", "VALIDACAO_AUTOMATICA", "EXPURGO_EVIDENCIA", "ALTERACAO_PREFERENCIA_NOTIFICACAO", "CADASTRO_USUARIO", "INATIVACAO_USUARIO", "ABERTURA_CHAMADO", "PRIMEIRO_POSICIONAMENTO" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "de",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "ate",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 20
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelAuditoriaResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/Validacao"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/NaoAutenticado"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/AcessoNegado"
+          },
+          "500" : {
+            "$ref" : "#/components/responses/ErroInterno"
+          }
+        },
+        "summary" : "Consultar a trilha de auditoria",
+        "tags" : [ "Auditoria" ]
+      }
+    },
     "/api/chamados" : {
       "get" : {
         "description" : "Gestor vê todos; cliente, os da própria empresa; técnico, os atribuídos a ele. `clienteId` e `tecnicoSub` só valem para o gestor. Ordenação: `numero` (padrão, decrescente) ou `proximoVencimento` (prazo de SLA correndo mais próximo).",
@@ -2520,6 +2619,26 @@
           }
         }
       },
+      "Ator" : {
+        "type" : "object",
+        "properties" : {
+          "nome" : {
+            "type" : "string"
+          },
+          "perfil" : {
+            "type" : "string",
+            "enum" : [ "CLIENTE", "TECNICO", "GESTOR" ]
+          },
+          "sub" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "tipo" : {
+            "type" : "string",
+            "enum" : [ "USUARIO", "SISTEMA" ]
+          }
+        }
+      },
       "Atribuicao" : {
         "type" : "object",
         "properties" : {
@@ -2533,6 +2652,36 @@
           }
         },
         "required" : [ "tecnicoSub", "version" ]
+      },
+      "AuditoriaResponse" : {
+        "type" : "object",
+        "properties" : {
+          "ator" : {
+            "$ref" : "#/components/schemas/Ator"
+          },
+          "chamado" : {
+            "$ref" : "#/components/schemas/Chamado"
+          },
+          "dados" : {
+            "type" : "object",
+            "additionalProperties" : { }
+          },
+          "entidade" : {
+            "$ref" : "#/components/schemas/Entidade"
+          },
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "ocorridoEm" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "operacao" : {
+            "type" : "string",
+            "enum" : [ "MUDANCA_ESTADO", "ALTERACAO_PRIORIDADE", "ATRIBUICAO", "REATRIBUICAO", "TRANSFERENCIA_POR_INATIVACAO", "REABERTURA", "ALTERACAO_POLITICA", "ENVIO_EVIDENCIA", "REPROCESSAMENTO", "CANCELAMENTO", "VALIDACAO_AUTOMATICA", "EXPURGO_EVIDENCIA", "ALTERACAO_PREFERENCIA_NOTIFICACAO", "CADASTRO_USUARIO", "INATIVACAO_USUARIO", "ABERTURA_CHAMADO", "PRIMEIRO_POSICIONAMENTO" ]
+          }
+        }
       },
       "Cancelamento" : {
         "type" : "object",
@@ -2558,6 +2707,22 @@
           "tecnicoSub" : {
             "type" : "string",
             "format" : "uuid"
+          }
+        }
+      },
+      "Chamado" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "numero" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "titulo" : {
+            "type" : "string"
           }
         }
       },
@@ -3120,6 +3285,22 @@
         },
         "required" : [ "bairro", "cep", "cidade", "logradouro", "numero", "uf" ]
       },
+      "Entidade" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "rotulo" : {
+            "type" : [ "string", "null" ]
+          },
+          "tipo" : {
+            "type" : "string",
+            "enum" : [ "CHAMADO", "CONTRATO", "USUARIO", "POLITICA_SLA", "EVIDENCIA", "PREFERENCIA_NOTIFICACAO" ]
+          }
+        }
+      },
       "EvidenciaRecebida" : {
         "type" : "object",
         "properties" : {
@@ -3335,6 +3516,21 @@
           }
         },
         "required" : [ "number", "size", "totalElements", "totalPages" ]
+      },
+      "PagedModelAuditoriaResponse" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AuditoriaResponse"
+            }
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ]
       },
       "PagedModelChamadoView" : {
         "type" : "object",
