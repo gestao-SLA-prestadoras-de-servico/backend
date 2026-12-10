@@ -1368,6 +1368,22 @@ truncate auditoria;
 
 Conectado como `postgres` (superusuário), o 6.2 e o 6.4 são barrados pelo trigger. Como `app_principal`, já dariam `permission denied`.
 
+## 6A. Consultar a trilha de auditoria ([auditoria - 02])
+
+Use o Swagger (seção 1) autenticado como o gestor, ou a tela **Auditoria** do frontend. Antes, gere alguns registros: cadastre um usuário (seção 5), abra e atribua um chamado (seção 7D e 7E).
+
+| #    | Como                                                                         | Resultado esperado                                                                                                        |
+| ---- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 6A.1 | `GET /api/auditoria` como gestor                                             | 200, `PagedModel`, do mais recente ao mais antigo; cada item com ator (nome e perfil), operação, entidade, chamado e `dados` |
+| 6A.2 | `GET /api/auditoria?ator=<sub do gestor>`                                    | só registros desse gestor                                                                                                 |
+| 6A.3 | `GET /api/auditoria?atorTipo=SISTEMA`                                        | só registros das rotinas (ator sem nome nem sub); vazio se nenhuma rotina rodou                                           |
+| 6A.4 | `GET /api/auditoria?entidade=CHAMADO&operacao=ATRIBUICAO`                    | só atribuições; `entidade.rotulo` = `#número`                                                                             |
+| 6A.5 | `GET /api/auditoria?de=<agora - 1h>&ate=<agora>`                             | só o que aconteceu na janela (inclusive nas bordas)                                                                       |
+| 6A.6 | `?size=2&page=1`                                                             | segunda página de 2, `page.totalElements` igual ao total sem paginação                                                    |
+| 6A.7 | `?de=2026-12-02T00:00:00Z&ate=2026-12-01T00:00:00Z`, `?entidade=XYZ`, `?size=0` | 400                                                                                                                       |
+| 6A.8 | A mesma chamada como técnico, como cliente e sem token                       | 403, 403 e 401                                                                                                            |
+| 6A.9 | Tela **Auditoria** do gestor                                                 | registros reais, filtros de usuário, entidade e período e paginação refletem a API; nenhuma menção a "demonstração"      |
+
 ## 7. Login dos usuários novos e regras por papel ([autenticação - 02], [autenticação - 04] e [autenticação - 05])
 
 | #    | Passo                                                                                                                                                                                                                                                                             | Resultado esperado                                                           |
