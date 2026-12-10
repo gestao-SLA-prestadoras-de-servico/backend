@@ -56,6 +56,11 @@ unit-test:
 integration-test:
 	./mvnw -Dtest="com/gestaosla/backend/integration/**" test
 
+# Testes de mutação (PIT): relatório em target/pit-reports/index.html
+.PHONY: mutation-test
+mutation-test:
+	TZ=UTC ./mvnw -Pmutacao test-compile org.pitest:pitest-maven:mutationCoverage
+
 .PHONY: load-test load-test-smoke
 load-test:
 	./scripts/carga/executar.py baseline

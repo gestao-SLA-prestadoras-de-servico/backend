@@ -120,6 +120,8 @@ void reabrir(...) {
 
 Fora de transação, `registrar` falha; rotinas agendadas usam `Ator.SISTEMA`. A tabela é imutável também no banco: trigger rejeita `UPDATE`, `TRUNCATE` e `DELETE` de registro com menos de 5 anos.
 
+`GET /api/auditoria` (só `GESTOR`, RN-125) consulta a trilha, do registro mais recente ao mais antigo, paginada (`page`, `size`, máx. 100). Filtros opcionais e combináveis: `ator` (sub), `atorTipo=SISTEMA`, `entidade`, `operacao`, `de` e `ate` (data e hora ISO, inclusivos). Cada registro traz o ator com nome e perfil, a operação, a entidade (com `rotulo`), o chamado (id, número e título) e `dados` como foi gravado. O nome e o número do chamado vêm das portas `NomesDeUsuarios` e `ReferenciasDeChamados`, de `auditoria.api`, implementadas por `identidade` e `chamado`.
+
 ## Eventos para a mensageria (outbox)
 
 Evento destinado ao RabbitMQ é gravado na tabela `outbox_eventos` **na própria transação** da operação (RN-113), nunca publicado direto:
